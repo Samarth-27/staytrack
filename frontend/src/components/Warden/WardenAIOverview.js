@@ -39,7 +39,7 @@ function WardenAIOverview({ token }) {
         criticalAlerts: highPriority > 0 ? `${highPriority} high-priority issues require immediate attention.` : 'No critical issues at the moment.',
         pattern: electrical > 2 ? 'Recurring electrical issues detected across multiple rooms.' : 'Complaint distribution is normal.',
         efficiency: open > 10 ? 'Resolution rate has dropped. Backlog is building up.' : 'Resolution rate is optimal. Excellent workflow.',
-        summary: `You have ${open} open complaints. Prioritize the ${highPriority} high-priority tasks first.`
+        summary: open > 0 ? `You have ${open} open complaints. Prioritize the ${highPriority} high-priority tasks first.` : 'All complaints are resolved. Operations are running smoothly with zero active backlog.'
       });
     }, 1500); // Simulate network delay
   };

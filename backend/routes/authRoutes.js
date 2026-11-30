@@ -2,6 +2,12 @@
 const express = require('express');
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+const Room = require('../models/Room');
+const Payment = require('../models/Payment');
+const Complaint = require('../models/Complaint');
+const Poll = require('../models/Poll');
+const SecurityDeposit = require('../models/SecurityDeposit');
+const AIMemory = require('../models/AIMemory');
 
 const { verifyToken, checkRole } = require('../middleware/auth');
 const router = express.Router();
@@ -151,6 +157,137 @@ router.put('/change-password', verifyToken, async (req, res) => {
     res.json({ message: 'Password changed successfully' });
   } catch (error) {
     res.status(500).json({ message: 'Server error', error: error.message });
+  }
+});
+
+/**
+ * PRODUCTION DATABASE CLEANUP & RESET
+ * Endpoint: POST /api/auth/clean-live-data
+ * Completely wipes mock/prefilled testing records:
+ * - Deletes all student accounts
+ * - Deletes all transactions and invoice records
+ * - Deletes all complaints
+ * - Deletes all service polls
+ * - Deletes all security deposits
+ * - Deletes all AI chat history
+ * - Resets all 39 rooms (101-118, 201-221) to 100% vacant state with 0 occupants
+ * - Ensures Owner ('owner') and Warden ('warden') accounts exist with clean active status
+ */
+router.post('/clean-live-data', async (req, res) => {
+  try {
+    const { secret } = req.body;
+    const expectedSecret = process.env.RESET_SECRET || 'staytrack-prod-clean-2026';
+
+    if (secret !== expectedSecret) {
+      return res.status(403).json({ message: 'Unauthorized: Invalid production cleanup secret key' });
+    }
+
+    // 1. Delete all student accounts
+    const studentDeleteRes = await User.deleteMany({
+      $or: [
+        { role: 'student' },
+        { username: 'student' }
+      ]
+    });
+
+    // 2. Delete all payments & transactions
+    const paymentDeleteRes = await Payment.deleteMany({});
+
+    // 3. Delete all complaints
+    const complaintDeleteRes = await Complaint.deleteMany({});
+
+    // 4. Delete all polls & surveys
+    const pollDeleteRes = await Poll.deleteMany({});
+
+    // 5. Delete all security deposit records
+    const depositDeleteRes = await SecurityDeposit.deleteMany({});
+
+    // 6. Delete all AI chat memory logs
+    const aiMemoryDeleteRes = await AIMemory.deleteMany({});
+
+    // 7. Reset all existing rooms to vacant and clear occupants
+    await Room.updateMany({}, { students: [], status: 'vacant' });
+
+    // Ensure all 39 standard hostel rooms exist and are vacant
+    const standardRoomNumbers = [];
+    for (let i = 101; i <= 118; i++) standardRoomNumbers.push(i);
+    for (let i = 201; i <= 221; i++) standardRoomNumbers.push(i);
+
+    for (let num of standardRoomNumbers) {
+      const room = await Room.findOne({ roomNumber: num });
+      if (!room) {
+        await new Room({
+          roomNumber: num,
+          capacity: 2,
+          rentAmount: 3500,
+          status: 'vacant',
+          students: []
+        }).save();
+      } else {
+        room.students = [];
+        room.status = 'vacant';
+        await room.save();
+      }
+    }
+
+    const totalRooms = await Room.countDocuments();
+    const vacantRooms = await Room.countDocuments({ status: 'vacant' });
+
+    // 8. Ensure Owner & Warden exist with clean status
+    let owner = await User.findOne({ username: 'owner' });
+    if (!owner) {
+      owner = new User({
+        name: 'StayTrack Owner',
+        username: 'owner',
+        password: 'owner@123',
+        role: 'owner',
+        phone: '9999999999',
+        status: 'active'
+      });
+      await owner.save();
+    } else {
+      owner.status = 'active';
+      owner.roomNumber = undefined;
+      await owner.save();
+    }
+
+    let warden = await User.findOne({ username: 'warden' });
+    if (!warden) {
+      warden = new User({
+        name: 'StayTrack Warden',
+        username: 'warden',
+        password: 'warden@123',
+        role: 'warden',
+        phone: '9999999998',
+        status: 'active'
+      });
+      await warden.save();
+    } else {
+      warden.status = 'active';
+      warden.roomNumber = undefined;
+      await warden.save();
+    }
+
+    console.log('🧹 Live database cleaned successfully for real production deployment!');
+
+    res.json({
+      success: true,
+      message: 'StayTrack live database has been completely cleaned and prepared for real hostel deployment.',
+      summary: {
+        deletedStudentsCount: studentDeleteRes.deletedCount,
+        deletedPaymentsCount: paymentDeleteRes.deletedCount,
+        deletedComplaintsCount: complaintDeleteRes.deletedCount,
+        deletedPollsCount: pollDeleteRes.deletedCount,
+        deletedDepositsCount: depositDeleteRes.deletedCount,
+        deletedMemoriesCount: aiMemoryDeleteRes.deletedCount,
+        totalRooms,
+        vacantRooms,
+        activeAdminAccounts: ['owner', 'warden']
+      }
+    });
+  } catch (error) {
+    console.error('Cleanup error:', error);
+    res.status(500).json({ message: 'Error cleaning database', error: error.message });
   }
 });
 

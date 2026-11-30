@@ -46,7 +46,7 @@ app.get('/api/health', (req, res) => {
 
 // ============ ROUTE MOUNTING ============
 
-// Authentication Routes (Login, Register, Init)
+// Authentication Routes (Login, Register, Init, Clean)
 app.use('/api/auth', authRoutes);
 
 // Owner Routes (Dashboard, Complaints, Payments, Pending Students)
@@ -81,12 +81,12 @@ app.use((err, req, res, next) => {
 });
 
 // ============ AUTO SEED FUNCTION ============
+// Production Mode: Ensures administrative accounts exist for Owner and Warden
 async function autoSeedUsers() {
   try {
     const seedData = [
       { username: 'owner', role: 'owner', name: 'StayTrack Owner', password: 'owner@123' },
-      { username: 'warden', role: 'warden', name: 'StayTrack Warden', password: 'warden@123' },
-      { username: 'student', role: 'student', name: 'Demo Student', password: 'student@123', roomNumber: 101 }
+      { username: 'warden', role: 'warden', name: 'StayTrack Warden', password: 'warden@123' }
     ];
 
     for (const data of seedData) {
