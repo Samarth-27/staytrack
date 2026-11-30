@@ -615,16 +615,13 @@ router.post('/populate-indian-students', async (req, res) => {
     // 4. Create active service poll
     if (wardenUser) {
       await new Poll({
-        question: 'Plumber visit scheduled for tomorrow: Does your bathroom need tap or drain inspection?',
+        title: 'Plumber Visit Scheduled for Tomorrow',
+        description: 'Plumber visit scheduled for tomorrow: Does your bathroom need tap or drain inspection?',
         category: 'plumber',
-        options: [
-          { optionText: 'Yes (Need repair / inspection)', votesCount: 7 },
-          { optionText: 'No (All fittings working fine)', votesCount: 24 }
-        ],
-        targetAudience: 'all',
+        options: ['Yes (Need repair / inspection)', 'No (All fittings working fine)'],
         createdBy: wardenUser._id,
         status: 'active',
-        expiresAt: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000)
+        scheduledDate: new Date(Date.now() + 24 * 60 * 60 * 1000)
       }).save();
     }
 
