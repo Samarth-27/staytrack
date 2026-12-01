@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { MessageSquare, X, Send, Bot, Loader2 } from 'lucide-react';
+import { MessageSquare, X, Send, Bot, Loader2, Maximize2, Minimize2 } from 'lucide-react';
 import { API_BASE_URL } from '../api/config';
+import ChatMarkdown from './ChatMarkdown';
 
 const AIChatWidget = ({ token }) => {
   const [isOpen, setIsOpen] = useState(false);
+  const [isExpanded, setIsExpanded] = useState(false);
   const [messages, setMessages] = useState([
     { role: 'assistant', content: 'Hi! I am your AI Copilot. How can I help you today?' }
   ]);
@@ -81,37 +83,77 @@ const AIChatWidget = ({ token }) => {
         <div 
           className="ai-chat-window glass-panel"
           style={{
-            position: 'fixed', bottom: '100px', right: '24px',
-            width: '380px', height: '500px',
-            backgroundColor: 'var(--surface-color, #1e1e2d)',
+            position: 'fixed', bottom: '96px', right: '20px',
+            width: isExpanded ? 'min(620px, calc(100vw - 32px))' : 'min(420px, calc(100vw - 32px))',
+            height: isExpanded ? 'min(640px, calc(100vh - 130px))' : 'min(520px, calc(100vh - 130px))',
+            backgroundColor: 'var(--surface-color, #181a28)',
             borderRadius: '16px', display: 'flex', flexDirection: 'column',
-            boxShadow: '0 10px 40px rgba(0,0,0,0.3)',
-            zIndex: 1000, overflow: 'hidden', border: '1px solid rgba(255,255,255,0.05)'
+            boxShadow: '0 16px 48px rgba(0,0,0,0.45)',
+            zIndex: 1000, overflow: 'hidden', border: '1px solid rgba(255,255,255,0.1)',
+            transition: 'width 0.2s ease, height 0.2s ease'
           }}
         >
-          <div className="ai-chat-header" style={{ padding: '16px', borderBottom: '1px solid rgba(255,255,255,0.1)', display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <Bot size={24} color="#4361ee" />
-            <h3 style={{ margin: 0, fontSize: '1.1rem', color: '#fff' }}>AI Copilot</h3>
+          <div className="ai-chat-header" style={{ padding: '14px 16px', borderBottom: '1px solid rgba(255,255,255,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <Bot size={22} color="#6382ff" />
+              <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 600, color: '#fff' }}>AI Copilot</h3>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <button
+                type="button"
+                onClick={() => setIsExpanded(!isExpanded)}
+                aria-label={isExpanded ? 'Collapse chat window' : 'Expand chat window'}
+                title={isExpanded ? 'Compact view' : 'Expand view'}
+                style={{
+                  background: 'transparent', border: 'none', color: '#a1a1aa',
+                  cursor: 'pointer', padding: '4px', borderRadius: '6px', display: 'flex'
+                }}
+              >
+                {isExpanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsOpen(false)}
+                aria-label="Close chat"
+                style={{
+                  background: 'transparent', border: 'none', color: '#a1a1aa',
+                  cursor: 'pointer', padding: '4px', borderRadius: '6px', display: 'flex'
+                }}
+              >
+                <X size={18} />
+              </button>
+            </div>
           </div>
           
-          <div className="ai-chat-messages" style={{ flex: 1, overflowY: 'auto', padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <div className="ai-chat-messages" style={{ flex: 1, overflowY: 'auto', padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
             {messages.map((msg, i) => (
               <div key={i} style={{
-                display: 'flex', gap: '10px',
+                display: 'flex', gap: '10px', alignItems: 'flex-start',
                 alignSelf: msg.role === 'user' ? 'flex-end' : 'flex-start',
-                maxWidth: '85%'
+                maxWidth: msg.role === 'user' ? '82%' : '92%',
+                minWidth: 0
               }}>
-                {msg.role === 'assistant' && <div style={{width:'28px', height:'28px', borderRadius:'50%', backgroundColor:'rgba(67,97,238,0.2)', display:'flex', alignItems:'center', justifyContent:'center'}}><Bot size={16} color="#4361ee"/></div>}
+                {msg.role === 'assistant' && (
+                  <div style={{
+                    width: '28px', height: '28px', minWidth: '28px', flexShrink: 0,
+                    borderRadius: '50%', backgroundColor: 'rgba(67,97,238,0.2)',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center', marginTop: '2px'
+                  }}>
+                    <Bot size={15} color="#6382ff" />
+                  </div>
+                )}
                 <div style={{
-                  backgroundColor: msg.role === 'user' ? '#4361ee' : 'rgba(255,255,255,0.05)',
-                  padding: '12px 16px',
+                  backgroundColor: msg.role === 'user' ? '#4361ee' : 'rgba(255,255,255,0.06)',
+                  border: msg.role === 'assistant' ? '1px solid rgba(255,255,255,0.08)' : 'none',
+                  padding: '10px 14px',
                   borderRadius: '12px',
                   borderBottomRightRadius: msg.role === 'user' ? '4px' : '12px',
                   borderBottomLeftRadius: msg.role === 'assistant' ? '4px' : '12px',
-                  color: '#fff', fontSize: '0.95rem', lineHeight: '1.4',
-                  whiteSpace: 'pre-wrap'
+                  color: '#f4f4f5', fontSize: '0.9rem', lineHeight: '1.5',
+                  whiteSpace: msg.role === 'user' ? 'pre-wrap' : 'normal',
+                  minWidth: 0, overflowWrap: 'anywhere'
                 }}>
-                  {msg.content}
+                  {msg.role === 'assistant' ? <ChatMarkdown content={msg.content} /> : msg.content}
                 </div>
               </div>
             ))}

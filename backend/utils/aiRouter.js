@@ -101,6 +101,15 @@ If asked about blocked items, politely deny access stating you only have access 
 Always be helpful, friendly, and concise.`;
   }
 
+  systemPrompt += `\n\n[RESPONSE FORMATTING RULES]
+- Write clear, concise, easy-to-scan responses suited for a compact chat panel.
+- Start lists or reports with a short one-line summary highlighting key counts or totals in **bold** (e.g., "Found **3 students** currently on leave / not in the hostel:").
+- For lists of records (students, rooms, complaints, payments, poll results), prefer clean bullet points with bold names over wide 4+ column Markdown tables so rows stay readable on one or two lines:
+  Example:
+  - **Atharva Kulkarni** (\`stu106b\`) — Room 106 · \`9820001062\` · \`stu106b@staytrack.in\`
+- Only use a Markdown table for compact summaries with at most 3 short columns (e.g., Room | Status | Occupants).
+- Use simple Markdown (**bold**, bullet lists, short section headings) cleanly without raw HTML or filler text.`;
+
   systemPrompt += `\n\nHALLUCINATION PREVENTION: Never invent names, numbers, payments, revenue, reports, or complaints. Always fetch from MongoDB via your tools. If data doesn't exist, say "I couldn't find this information in the system."`;
 
   systemPrompt += `\n\nERROR HANDLING MANDATE:
