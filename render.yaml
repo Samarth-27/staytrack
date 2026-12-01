@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: staytrack-backend
+    runtime: node
+    rootDir: backend
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: FRONTEND_URL
+        value: https://staytrack-nine.vercel.app
+      - key: MONGO_URI
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: CAPTCHA_SECRET
+        sync: false
+      - key: WEBHOOK_SECRET
+        sync: false
+      - key: RESET_SECRET
+        sync: false

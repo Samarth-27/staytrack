@@ -23,4 +23,6 @@ const roomSchema = new mongoose.Schema({
   createdAt: { type: Date, default: Date.now }
 });
 
+roomSchema.index({ status: 1, roomNumber: 1 });
+
 module.exports = mongoose.model('Room', roomSchema);

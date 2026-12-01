@@ -1,19 +1,25 @@
 import { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import { User } from '../models/User';
+import { User, UserRole } from '../models/User';
+import { getJwtSecret } from '../middleware/authMiddleware';
 
 const generateToken = (id: string, role: string) => {
-  return jwt.sign({ id, role }, process.env.JWT_SECRET || 'fallback_secret', {
-    expiresIn: '30d',
+  return jwt.sign({ id, role }, getJwtSecret(), {
+    expiresIn: '24h',
+    algorithm: 'HS256'
   });
 };
 
 export const login = async (req: Request, res: Response): Promise<void> => {
   try {
     const { username, password } = req.body;
+    if (typeof username !== 'string' || typeof password !== 'string' || !username.trim() || !password) {
+      res.status(400).json({ status: 'error', message: 'Username and password are required' });
+      return;
+    }
 
-    const user = await User.findOne({ username });
+    const user = await User.findOne({ username: username.trim() });
     if (!user) {
       res.status(401).json({ status: 'error', message: 'Invalid credentials' });
       return;
@@ -30,7 +36,6 @@ export const login = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    // Update last login
     user.lastLogin = new Date();
     await user.save();
 
@@ -41,7 +46,7 @@ export const login = async (req: Request, res: Response): Promise<void> => {
         username: user.username,
         role: user.role,
         isFirstLogin: user.isFirstLogin,
-        token: generateToken(user._id.toString(), user.role),
+        token: generateToken(user._id.toString(), user.role)
       }
     });
   } catch (error) {
@@ -50,14 +55,22 @@ export const login = async (req: Request, res: Response): Promise<void> => {
   }
 };
 
-// Create initial owner/warden (Development only utility, remove in prod)
 export const createInitialUser = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { username, password, role } = req.body;
-    
-    const exists = await User.findOne({ username });
-    if (exists) {
-      res.status(400).json({ status: 'error', message: 'User already exists' });
+    if (process.env.NODE_ENV === 'production') {
+      res.status(403).json({ status: 'error', message: 'Endpoint disabled in production' });
+      return;
+    }
+
+    const existingAny = await User.exists({});
+    if (existingAny) {
+      res.status(403).json({ status: 'error', message: 'System already initialized' });
+      return;
+    }
+
+    const { username, password } = req.body;
+    if (typeof username !== 'string' || typeof password !== 'string' || password.length < 8) {
+      res.status(400).json({ status: 'error', message: 'Valid username and password (>=8 chars) required' });
       return;
     }
 
@@ -65,13 +78,17 @@ export const createInitialUser = async (req: Request, res: Response): Promise<vo
     const passwordHash = await bcrypt.hash(password, salt);
 
     const user = await User.create({
-      username,
+      username: username.trim(),
       passwordHash,
-      role,
+      role: UserRole.STUDENT,
       isFirstLogin: false
     });
 
-    res.status(201).json({ status: 'success', message: 'User created', data: user });
+    res.status(201).json({
+      status: 'success',
+      message: 'User created',
+      data: { _id: user._id, username: user.username, role: user.role }
+    });
   } catch (error) {
     console.error(error);
     res.status(500).json({ status: 'error', message: 'Server error' });

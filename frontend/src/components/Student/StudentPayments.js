@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
-import { API_BASE_URL } from '../../api/config';
+import { API_BASE_URL, viewProtectedScreenshot } from '../../api/config';
 import { generateFeeReceiptPDF, formatMonthName } from '../../utils/feeReceiptGenerator';
 
 const API_URL = API_BASE_URL;
@@ -89,27 +89,27 @@ function StudentPayments({ token, user }) {
     });
   };
 
-  const handleMessFileChange = async (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      try {
-        const compressedBase64 = await compressImage(file);
-        setForm({ ...form, messScreenshotUrl: compressedBase64 });
-      } catch (err) {
-        console.error("Error compressing image", err);
-      }
-    }
-  };
+  const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+  const MAX_RAW_FILE_BYTES = 5 * 1024 * 1024;
 
-  const handleRentFileChange = async (e) => {
+  const handleProofFileChange = async (e, targetField) => {
     const file = e.target.files[0];
-    if (file) {
-      try {
-        const compressedBase64 = await compressImage(file);
-        setForm({ ...form, rentScreenshotUrl: compressedBase64 });
-      } catch (err) {
-        console.error("Error compressing image", err);
-      }
+    if (!file) return;
+    if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+      alert('Invalid file type. Only JPEG, PNG, and WebP images are permitted.');
+      e.target.value = '';
+      return;
+    }
+    if (file.size > MAX_RAW_FILE_BYTES) {
+      alert('Image file exceeds maximum 5 MB limit.');
+      e.target.value = '';
+      return;
+    }
+    try {
+      const compressedBase64 = await compressImage(file);
+      setForm(prev => ({ ...prev, [targetField]: compressedBase64 }));
+    } catch (err) {
+      console.error('Error compressing image', err);
     }
   };
 
@@ -267,16 +267,16 @@ function StudentPayments({ token, user }) {
                 </div>
 
                 <div className="form-group">
-                  <label>Upload Screenshot</label>
+                  <label>Upload Screenshot (JPEG, PNG, WebP)</label>
                   <input
                     type="file"
-                    accept="image/*"
-                    onChange={handleMessFileChange}
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={(e) => handleProofFileChange(e, 'messScreenshotUrl')}
                     required={!form.messScreenshotUrl}
                   />
                   {form.messScreenshotUrl && (
                     <div style={{ marginTop: '10px' }}>
-                      <img src={form.messScreenshotUrl} alt="Screenshot Preview" style={{ maxWidth: '200px', borderRadius: '8px', border: '1px solid var(--border-dim)' }} />
+                      <img src={form.messScreenshotUrl} alt="Mess UPI payment receipt screenshot preview" style={{ maxWidth: '200px', borderRadius: '8px', border: '1px solid var(--border-dim)' }} />
                     </div>
                   )}
                 </div>
@@ -300,16 +300,16 @@ function StudentPayments({ token, user }) {
                 </div>
 
                 <div className="form-group">
-                  <label>Upload Screenshot</label>
+                  <label>Upload Screenshot (JPEG, PNG, WebP)</label>
                   <input
                     type="file"
-                    accept="image/*"
-                    onChange={handleRentFileChange}
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={(e) => handleProofFileChange(e, 'rentScreenshotUrl')}
                     required={!form.rentScreenshotUrl}
                   />
                   {form.rentScreenshotUrl && (
                     <div style={{ marginTop: '10px' }}>
-                      <img src={form.rentScreenshotUrl} alt="Screenshot Preview" style={{ maxWidth: '200px', borderRadius: '8px', border: '1px solid var(--border-dim)' }} />
+                      <img src={form.rentScreenshotUrl} alt="Room rent UPI payment receipt screenshot preview" style={{ maxWidth: '200px', borderRadius: '8px', border: '1px solid var(--border-dim)' }} />
                     </div>
                   )}
                 </div>
@@ -366,9 +366,15 @@ function StudentPayments({ token, user }) {
                   <td>
                     {payment.hasScreenshot ? (
                       <div style={{display:'flex', flexDirection:'column', gap:'4px', fontSize: '12px'}}>
-                        {payment.messScreenshotUrl && <a href={`${API_URL}/payment/${payment._id}/screenshot?type=mess`} target="_blank" rel="noreferrer" style={{ color: '#3498db', textDecoration: 'underline' }}>Mess Proof</a>}
-                        {payment.rentScreenshotUrl && <a href={`${API_URL}/payment/${payment._id}/screenshot?type=rent`} target="_blank" rel="noreferrer" style={{ color: '#3498db', textDecoration: 'underline' }}>Rent Proof</a>}
-                        {(!payment.messScreenshotUrl && !payment.rentScreenshotUrl && payment.screenshotUrl) && <a href={`${API_URL}/payment/${payment._id}/screenshot`} target="_blank" rel="noreferrer" style={{ color: '#3498db', textDecoration: 'underline' }}>View Proof</a>}
+                        {(payment.hasMessScreenshot || payment.messScreenshotUrl) && (
+                          <button type="button" onClick={() => viewProtectedScreenshot(payment._id, 'mess')} style={{ background: 'none', border: 'none', padding: 0, textAlign: 'left', cursor: 'pointer', color: '#3498db', textDecoration: 'underline' }}>Mess Proof</button>
+                        )}
+                        {(payment.hasRentScreenshot || payment.rentScreenshotUrl) && (
+                          <button type="button" onClick={() => viewProtectedScreenshot(payment._id, 'rent')} style={{ background: 'none', border: 'none', padding: 0, textAlign: 'left', cursor: 'pointer', color: '#3498db', textDecoration: 'underline' }}>Rent Proof</button>
+                        )}
+                        {(!payment.hasMessScreenshot && !payment.hasRentScreenshot && !payment.messScreenshotUrl && !payment.rentScreenshotUrl && (payment.hasLegacyScreenshot || payment.screenshotUrl)) && (
+                          <button type="button" onClick={() => viewProtectedScreenshot(payment._id)} style={{ background: 'none', border: 'none', padding: 0, textAlign: 'left', cursor: 'pointer', color: '#3498db', textDecoration: 'underline' }}>View Proof</button>
+                        )}
                       </div>
                     ) : 'No Proof'}
                   </td>

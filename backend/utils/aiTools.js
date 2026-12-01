@@ -4,6 +4,10 @@ const Complaint = require('../models/Complaint');
 const Room = require('../models/Room');
 const User = require('../models/User');
 const Poll = require('../models/Poll');
+const { escapeRegex, isValidObjectId } = require('../middleware/security');
+const { formatPaymentsForClient } = require('./helpers');
+const { logAuditAction } = require('./auditLogger');
+const { invalidateCacheKeys } = require('./cacheService');
 
 const toolDefinitions = [
   // ==========================================
@@ -218,32 +222,50 @@ const executeTool = async (toolName, args, user) => {
       // ==========================================
       // STUDENT TOOLS
       // ==========================================
-      case 'getMyPendingPayments':
+      case 'getMyPendingPayments': {
         if (userRole !== 'student') return { error: 'You have encountered an error: Unauthorized access. Only students can view their personal pending payments.' };
-        return await Payment.find({ student: userId, status: { $ne: 'paid' } }).lean();
+        const rows = await Payment.find({ student: userId, status: { $ne: 'paid' } })
+          .select('-screenshotUrl -messScreenshotUrl -rentScreenshotUrl')
+          .lean();
+        return formatPaymentsForClient(rows);
+      }
 
-      case 'getMyPayments':
+      case 'getMyPayments': {
         if (userRole !== 'student') return { error: 'You have encountered an error: Unauthorized access. Only students can view their personal payment history.' };
-        return await Payment.find({ student: userId }).sort({ createdAt: -1 }).lean();
+        const rows = await Payment.find({ student: userId })
+          .select('-screenshotUrl -messScreenshotUrl -rentScreenshotUrl')
+          .sort({ createdAt: -1 })
+          .lean();
+        return formatPaymentsForClient(rows);
+      }
 
       case 'getMyComplaints':
         if (userRole !== 'student') return { error: 'You have encountered an error: Unauthorized access. Only students can view their personal complaints.' };
         return await Complaint.find({ student: userId }).sort({ createdAt: -1 }).lean();
 
-      case 'raiseComplaint':
+      case 'raiseComplaint': {
         if (userRole !== 'student') return { error: 'You have encountered an error: Unauthorized. Only students can raise complaints.' };
         if (!args.title || !args.description || !args.category) {
           return { error: 'You have encountered an error: Missing fields. Please provide title, description, and category.' };
         }
+        const allowedCats = ['maintenance', 'cleanliness', 'utilities', 'other'];
+        const safeCategory = allowedCats.includes(args.category) ? args.category : 'other';
+        const studentRoom = user.roomNumber ? await Room.findOne({ roomNumber: user.roomNumber }) : null;
+        if (!studentRoom) {
+          return { error: 'You have encountered an error: No room assigned to your account. Please contact the warden first.' };
+        }
         const newComplaint = new Complaint({
           student: userId,
-          title: args.title,
-          description: args.description,
-          category: args.category,
+          room: studentRoom._id,
+          title: String(args.title).trim().slice(0, 150),
+          description: String(args.description).trim().slice(0, 2000),
+          category: safeCategory,
           status: 'open'
         });
         await newComplaint.save();
+        await invalidateCacheKeys('owner:dashboard', 'reports:complaints', 'ai:predictions');
         return { success: true, message: 'Complaint lodged successfully.', complaintId: newComplaint._id };
+      }
 
       case 'getActivePolls': {
         const polls = await Poll.find({ status: 'active' }).sort({ createdAt: -1 }).lean();
@@ -266,23 +288,37 @@ const executeTool = async (toolName, args, user) => {
           return { error: 'You have encountered an error: Only students can vote or respond to service polls.' };
         }
         let pollQuery = { status: 'active' };
-        if (args.pollId) pollQuery._id = args.pollId;
-        else if (args.category) pollQuery.category = args.category;
+        if (args.pollId) {
+          if (!isValidObjectId(args.pollId)) return { error: 'You have encountered an error: Invalid pollId.' };
+          pollQuery._id = args.pollId;
+        } else if (args.category) {
+          pollQuery.category = String(args.category).trim().toLowerCase();
+        }
 
         const poll = await Poll.findOne(pollQuery).sort({ createdAt: -1 });
         if (!poll) {
           return { error: 'You have encountered an error: No active service poll found matching your request.' };
         }
 
-        const selectedOption = args.selectedOption || 'Yes (Need repair)';
-        const issueDetails = (args.issueDetails || '').trim();
+        const validOptions = Array.isArray(poll.options) && poll.options.length > 0
+          ? poll.options
+          : ['Yes (Need repair)', 'No (All good)'];
+        const rawOpt = String(args.selectedOption || validOptions[0]).trim();
+        const matchedOption = validOptions.find(opt =>
+          opt.toLowerCase() === rawOpt.toLowerCase() ||
+          opt.toLowerCase().startsWith(rawOpt.toLowerCase())
+        );
+        if (!matchedOption) {
+          return { error: `You have encountered an error: Invalid option. Valid options are: ${validOptions.join(', ')}.` };
+        }
+        const issueDetails = String(args.issueDetails || '').trim().slice(0, 500);
 
         const existingIdx = poll.responses.findIndex(r => r.student && r.student.toString() === userId.toString());
         const responseData = {
           student: userId,
           studentName: user.name,
           roomNumber: user.roomNumber,
-          selectedOption,
+          selectedOption: matchedOption,
           issueDetails,
           respondedAt: new Date()
         };
@@ -294,67 +330,99 @@ const executeTool = async (toolName, args, user) => {
         }
 
         await poll.save();
+        await invalidateCacheKeys('polls:active', 'polls:all');
         return { 
           success: true, 
-          message: `Your response for "${poll.title}" has been recorded. Selected: "${selectedOption}".`,
+          message: `Your response for "${poll.title}" has been recorded. Selected: "${matchedOption}".`,
           pollTitle: poll.title,
-          selectedOption
+          selectedOption: matchedOption
         };
       }
 
       // ==========================================
       // WARDEN & OWNER TOOLS
       // ==========================================
-      case 'searchStudent':
+      case 'searchStudent': {
         if (userRole !== 'warden' && userRole !== 'owner') return { error: 'You have encountered an error: Unauthorized access.' };
         if (!args.query) return { error: 'You have encountered an error: Missing search query.' };
+        const safePattern = escapeRegex(args.query);
+        if (!safePattern) return { error: 'You have encountered an error: Invalid search query.' };
+        const queryRegex = new RegExp(safePattern, 'i');
         return await User.find({
           role: 'student',
           status: { $ne: 'archived' },
           $or: [
-            { name: new RegExp(args.query, 'i') },
-            { username: new RegExp(args.query, 'i') },
-            { phone: new RegExp(args.query, 'i') },
-            { email: new RegExp(args.query, 'i') },
+            { name: queryRegex },
+            { username: queryRegex },
+            { phone: queryRegex },
+            { email: queryRegex },
             ...(isNaN(Number(args.query)) ? [] : [{ roomNumber: Number(args.query) }])
           ]
         }).select('name username roomNumber phone email enrollmentNumber rollNumber').limit(10).lean();
+      }
 
-      case 'allocateRoom':
+      case 'allocateRoom': {
         if (userRole !== 'warden') return { error: 'You have encountered an error: Unauthorized access. Only wardens can allocate rooms.' };
-        if (!args.studentId || !args.roomNumber) {
-          return { error: 'You have encountered an error: Missing studentId or roomNumber.' };
+        if (!isValidObjectId(args.studentId) || !Number.isInteger(Number(args.roomNumber))) {
+          return { error: 'You have encountered an error: Valid studentId and roomNumber are required.' };
         }
-        const studentToAlloc = await User.findById(args.studentId);
-        if (!studentToAlloc || studentToAlloc.role !== 'student') {
-          return { error: 'You have encountered an error: Student record not found.' };
+        const parsedRoom = Number(args.roomNumber);
+        const studentToAlloc = await User.findOne({ _id: args.studentId, role: 'student', status: { $ne: 'archived' } });
+        if (!studentToAlloc) {
+          return { error: 'You have encountered an error: Active student record not found.' };
         }
-        const targetRoom = await Room.findOne({ roomNumber: args.roomNumber });
+        const oldRoomNumber = studentToAlloc.roomNumber;
+        const targetRoom = await Room.findOne({ roomNumber: parsedRoom });
         if (!targetRoom) {
-          return { error: `You have encountered an error: Room ${args.roomNumber} does not exist.` };
+          return { error: `You have encountered an error: Room ${parsedRoom} does not exist.` };
         }
-        if (targetRoom.students && targetRoom.students.length >= targetRoom.capacity) {
-          return { error: `You have encountered an error: Room ${args.roomNumber} is at full capacity.` };
+        const activeOccupants = await User.countDocuments({ roomNumber: parsedRoom, role: 'student', status: { $ne: 'archived' } });
+        if (activeOccupants >= targetRoom.capacity && oldRoomNumber !== parsedRoom) {
+          return { error: `You have encountered an error: Room ${parsedRoom} is at full capacity.` };
         }
-        
+
         studentToAlloc.roomNumber = targetRoom.roomNumber;
         await studentToAlloc.save();
 
-        if (!targetRoom.students.includes(studentToAlloc._id)) {
+        if (!targetRoom.students.some(id => id.toString() === studentToAlloc._id.toString())) {
           targetRoom.students.push(studentToAlloc._id);
         }
-        targetRoom.status = targetRoom.students.length >= targetRoom.capacity ? 'occupied' : 'vacant';
+        const updatedOccupants = await User.countDocuments({ roomNumber: parsedRoom, role: 'student', status: { $ne: 'archived' } });
+        targetRoom.status = updatedOccupants >= targetRoom.capacity ? 'occupied' : 'vacant';
         await targetRoom.save();
 
-        return { success: true, message: `Student ${studentToAlloc.name} successfully assigned to Room ${targetRoom.roomNumber}.` };
+        if (oldRoomNumber && oldRoomNumber !== parsedRoom) {
+          const oldRoom = await Room.findOne({ roomNumber: oldRoomNumber });
+          if (oldRoom) {
+            oldRoom.students = (oldRoom.students || []).filter(id => id.toString() !== studentToAlloc._id.toString());
+            const oldCount = await User.countDocuments({ roomNumber: oldRoomNumber, role: 'student', status: { $ne: 'archived' } });
+            oldRoom.status = oldCount >= oldRoom.capacity ? 'occupied' : 'vacant';
+            await oldRoom.save();
+          }
+        }
 
-      case 'getPendingPayments':
+        await logAuditAction({
+          actor: user,
+          action: 'AI_ROOM_ASSIGNED',
+          targetType: 'User',
+          targetId: studentToAlloc._id,
+          details: { oldRoomNumber, newRoomNumber: parsedRoom }
+        });
+
+        await invalidateCacheKeys('owner:dashboard', 'rooms:all', 'reports:students:');
+        return { success: true, message: `Student ${studentToAlloc.name} successfully assigned to Room ${targetRoom.roomNumber}.` };
+      }
+
+      case 'getPendingPayments': {
         if (userRole !== 'warden' && userRole !== 'owner') return { error: 'You have encountered an error: Unauthorized access.' };
-        return await Payment.find({ status: { $in: ['pending', 'pending_verification', 'overdue'] } })
+        const rows = await Payment.find({ status: { $in: ['pending', 'pending_verification', 'overdue'] } })
           .populate('student', 'name username roomNumber phone email enrollmentNumber')
+          .select('-screenshotUrl -messScreenshotUrl -rentScreenshotUrl')
           .sort({ createdAt: -1 })
           .limit(30)
           .lean();
+        return formatPaymentsForClient(rows);
+      }
 
       case 'getPaidPayments': {
         if (userRole !== 'warden' && userRole !== 'owner') {
@@ -373,8 +441,11 @@ const executeTool = async (toolName, args, user) => {
           .lean();
 
         if (args.studentName) {
-          const filterRegex = new RegExp(args.studentName, 'i');
-          payments = payments.filter(p => p.student && filterRegex.test(p.student.name));
+          const safeNamePattern = escapeRegex(args.studentName);
+          if (safeNamePattern) {
+            const filterRegex = new RegExp(safeNamePattern, 'i');
+            payments = payments.filter(p => p.student && filterRegex.test(p.student.name));
+          }
         }
 
         const formattedList = payments.map(p => {
@@ -481,9 +552,17 @@ const executeTool = async (toolName, args, user) => {
 
       case 'approvePayment':
         if (userRole !== 'warden') return { error: 'You have encountered an error: Unauthorized access. Only wardens can approve payments.' };
-        if (!args.paymentId) return { error: 'You have encountered an error: Missing payment ID.' };
+        if (!isValidObjectId(args.paymentId)) return { error: 'You have encountered an error: Valid payment ID is required.' };
         const payment = await Payment.findByIdAndUpdate(args.paymentId, { status: 'paid', paidDate: Date.now() });
         if (!payment) return { error: 'You have encountered an error: Payment record not found.' };
+        await logAuditAction({
+          actor: user,
+          action: 'AI_PAYMENT_APPROVED',
+          targetType: 'Payment',
+          targetId: payment._id,
+          details: { month: payment.month, amount: payment.amount }
+        });
+        await invalidateCacheKeys('owner:dashboard', 'reports:payments', 'reports:revenue', 'ai:predictions');
         return { success: true, message: 'Payment approved.' };
 
       case 'createPoll': {
@@ -559,6 +638,15 @@ const executeTool = async (toolName, args, user) => {
 
         await poll.save();
 
+        await logAuditAction({
+          actor: user,
+          action: 'AI_POLL_CREATED',
+          targetType: 'Poll',
+          targetId: poll._id,
+          details: { title: poll.title, category: poll.category }
+        });
+        await invalidateCacheKeys('polls:active', 'polls:all');
+
         return {
           success: true,
           message: `Poll "${poll.title}" created successfully and published to all hostel students.`,
@@ -579,9 +667,10 @@ const executeTool = async (toolName, args, user) => {
 
         let pollQuery = {};
         if (args.pollId) {
+          if (!isValidObjectId(args.pollId)) return { error: 'You have encountered an error: Invalid pollId.' };
           pollQuery._id = args.pollId;
         } else if (args.category) {
-          pollQuery.category = args.category;
+          pollQuery.category = String(args.category).trim().toLowerCase();
         }
 
         const poll = await Poll.findOne(pollQuery).sort({ createdAt: -1 }).lean();
@@ -622,11 +711,25 @@ const executeTool = async (toolName, args, user) => {
           return { error: 'You have encountered an error: Unauthorized access.' };
         }
         let pollQuery = {};
-        if (args.pollId) pollQuery._id = args.pollId;
-        else if (args.category) pollQuery.category = args.category;
+        if (args.pollId) {
+          if (!isValidObjectId(args.pollId)) return { error: 'You have encountered an error: Invalid pollId.' };
+          pollQuery._id = args.pollId;
+        } else if (args.category) {
+          pollQuery.category = String(args.category).trim().toLowerCase();
+        }
 
         const poll = await Poll.findOneAndUpdate(pollQuery, { status: 'closed' }, { sort: { createdAt: -1 }, new: true });
         if (!poll) return { error: 'You have encountered an error: Poll not found.' };
+
+        await logAuditAction({
+          actor: user,
+          action: 'AI_POLL_CLOSED',
+          targetType: 'Poll',
+          targetId: poll._id,
+          details: { title: poll.title }
+        });
+        await invalidateCacheKeys('polls:active', 'polls:all');
+
         return { success: true, message: `Poll "${poll.title}" has been closed.` };
       }
 
@@ -762,7 +865,8 @@ const executeTool = async (toolName, args, user) => {
         return { error: `You have encountered an error: Tool '${toolName}' not found. Please correct your request details and try again.` };
     }
   } catch (error) {
-    return { error: `You have encountered an error: ${error.message}. Please correct your details and try again.` };
+    const detail = process.env.NODE_ENV === 'production' ? 'Unable to execute tool action.' : error.message;
+    return { error: `You have encountered an error: ${detail}. Please correct your details and try again.` };
   }
 };
 

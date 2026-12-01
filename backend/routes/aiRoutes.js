@@ -1,17 +1,20 @@
+// backend/routes/aiRoutes.js
 const express = require('express');
 const { verifyToken, checkRole } = require('../middleware/auth');
+const { escapeHtml, sanitizeHtmlReport, sendSafeError } = require('../middleware/security');
 const User = require('../models/User');
 const { processAIRequest } = require('../utils/aiRouter');
 const rateLimit = require('express-rate-limit');
-const Payment = require('../models/Payment');
 const Complaint = require('../models/Complaint');
 const Room = require('../models/Room');
 const aiClientInstance = require('../utils/groqClient');
+const { getOrSetCache } = require('../utils/cacheService');
 
-// Rate limiting middleware specifically for AI to prevent billing abuse
 const aiLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 30, // limit each IP to 30 AI requests per windowMs
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
   message: { message: 'Too many AI requests from this IP, please try again after 15 minutes.' }
 });
 
@@ -19,14 +22,14 @@ const router = express.Router();
 
 /**
  * GET /api/ai/models
- * Diagnostic endpoint: lists all models permitted and active on the current Groq API key
+ * Admin-only diagnostic endpoint
  */
-router.get('/models', async (req, res) => {
+router.get('/models', verifyToken, checkRole(['warden', 'owner']), async (req, res) => {
   try {
     if (!aiClientInstance || !aiClientInstance.raw) {
       return res.status(503).json({
         success: false,
-        message: 'Groq client is not initialized. Please ensure GROQ_API_KEY is configured in your environment.'
+        message: 'Groq client is not initialized.'
       });
     }
 
@@ -38,119 +41,166 @@ router.get('/models', async (req, res) => {
       availableModels: models
     });
   } catch (err) {
-    return res.status(500).json({
-      success: false,
-      error: err.message,
-      statusCode: err.status || 500
-    });
+    return sendSafeError(res, err, 'Error listing AI models.');
   }
 });
 
 router.use((req, res, next) => {
   if (!aiClientInstance || !aiClientInstance.raw) {
-    return res.status(503).json({ message: 'AI features are currently disabled because the server is missing the GROQ_API_KEY configuration.' });
+    return res.status(503).json({ message: 'AI features are currently unavailable.' });
   }
   next();
 });
 
 /**
  * POST /api/ai/chat
- * Main endpoint for the AI Copilot (Warden, Owner, Student)
  */
 router.post('/chat', verifyToken, aiLimiter, async (req, res) => {
   try {
     const { prompt, sessionId } = req.body;
-    
-    if (!prompt) {
+
+    if (typeof prompt !== 'string' || !prompt.trim()) {
       return res.status(400).json({ message: 'Prompt is required' });
     }
+    if (prompt.length > 2000) {
+      return res.status(400).json({ message: 'Prompt exceeds maximum allowed length (2000 characters).' });
+    }
 
-    const user = await User.findById(req.user.userId || req.user._id).select('-password');
+    const safeSessionId = (typeof sessionId === 'string' && sessionId.trim())
+      ? sessionId.trim().slice(0, 80)
+      : req.user.userId;
+
+    const user = await User.findById(req.user.userId).select('-password');
     if (!user) {
       return res.status(404).json({ message: 'User not found' });
     }
 
-    // Call Central Agent Router
-    const aiResponse = await processAIRequest(prompt, user, sessionId || user._id.toString());
-    
+    const aiResponse = await processAIRequest(prompt.trim(), user, safeSessionId);
     res.json({ reply: aiResponse, response: aiResponse });
   } catch (error) {
-    console.error('Error in /api/ai/chat:', error);
-    res.status(500).json({ 
-      message: 'You have encountered an error: ' + error.message,
-      error: error.message 
-    });
+    return sendSafeError(res, error, 'Unable to process AI request.');
   }
 });
 
 /**
  * GET /api/ai/memory/:sessionId
- * Retrieves past conversation memory for the session
  */
 router.get('/memory/:sessionId', verifyToken, async (req, res) => {
   try {
     const { getSessionMemory } = require('../utils/aiMemoryService');
-    const memory = await getSessionMemory(req.user.userId || req.user._id, req.params.sessionId);
+    const safeSessionId = String(req.params.sessionId || '').trim().slice(0, 80);
+    const memory = await getSessionMemory(req.user.userId, safeSessionId);
     res.json({ history: memory });
   } catch (error) {
-    res.status(500).json({ message: 'Error retrieving memory', error: error.message });
+    return sendSafeError(res, error, 'Error retrieving memory.');
   }
 });
 
 /**
  * DELETE /api/ai/memory/:sessionId
- * Clears conversation history for the session
  */
 router.delete('/memory/:sessionId', verifyToken, async (req, res) => {
   try {
     const AIMemory = require('../models/AIMemory');
-    await AIMemory.findOneAndDelete({ 
-      user: req.user.userId || req.user._id, 
-      sessionId: req.params.sessionId 
+    const safeSessionId = String(req.params.sessionId || '').trim().slice(0, 80);
+    await AIMemory.findOneAndDelete({
+      userId: req.user.userId,
+      sessionId: safeSessionId
     });
     res.json({ message: 'Conversation memory cleared' });
   } catch (error) {
-    res.status(500).json({ message: 'Error clearing memory', error: error.message });
+    return sendSafeError(res, error, 'Error clearing memory.');
   }
 });
 
 /**
  * GET /api/ai/analytics/dashboard
- * Aggregates statistics and generates executive AI summary
  */
-router.get('/analytics/dashboard', verifyToken, checkRole(['owner']), async (req, res) => {
+router.get('/analytics/dashboard', verifyToken, checkRole(['owner']), aiLimiter, async (req, res) => {
   try {
-    const { generateExecutiveSummary } = require('../utils/aiAnalyticsService');
-    const summary = await generateExecutiveSummary();
+    const { generateMonthlyReport } = require('../utils/aiAnalyticsService');
+    const month = new Date().toISOString().slice(0, 7);
+    const summary = await generateMonthlyReport(month);
     res.json(summary);
   } catch (error) {
-    res.status(500).json({ message: 'Error generating executive summary', error: error.message });
+    return sendSafeError(res, error, 'Error generating executive summary.');
+  }
+});
+
+/**
+ * GET /api/ai/insights
+ * Endpoint consumed by OwnerAIInsights dashboard card
+ */
+router.get('/insights', verifyToken, checkRole(['owner', 'warden']), aiLimiter, async (req, res) => {
+  try {
+    const { generatePredictions } = require('../utils/aiAnalyticsService');
+    const predictions = await getOrSetCache('ai:predictions', 180, async () => generatePredictions());
+    res.json(predictions);
+  } catch (error) {
+    return sendSafeError(res, error, 'Error generating AI insights.');
+  }
+});
+
+/**
+ * GET /api/ai/reports/monthly
+ * Generates AI-summarized monthly operational PDF report data
+ */
+router.get('/reports/monthly', verifyToken, checkRole(['owner', 'warden']), aiLimiter, async (req, res) => {
+  try {
+    const { generateMonthlyReport } = require('../utils/aiAnalyticsService');
+    const requestedMonth = typeof req.query.month === 'string' ? req.query.month.trim() : new Date().toISOString().slice(0, 7);
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(requestedMonth)) {
+      return res.status(400).json({ message: 'Invalid month format. Use YYYY-MM.' });
+    }
+    const report = await getOrSetCache(`ai:monthly:${requestedMonth}`, 120, async () => generateMonthlyReport(requestedMonth));
+    res.json(report);
+  } catch (error) {
+    return sendSafeError(res, error, 'Error generating monthly AI report.');
+  }
+});
+
+/**
+ * POST /api/ai/notifications/remind-fees
+ * Triggers AI-personalized payment reminders for students with pending dues
+ */
+router.post('/notifications/remind-fees', verifyToken, checkRole(['warden', 'owner']), aiLimiter, async (req, res) => {
+  try {
+    const { sendSmartPaymentReminders } = require('../utils/aiNotificationService');
+    const { logAuditAction } = require('../utils/auditLogger');
+    const result = await sendSmartPaymentReminders();
+    await logAuditAction({
+      req,
+      action: 'AI_PAYMENT_REMINDERS_SENT',
+      targetType: 'Notification',
+      details: { count: result.count }
+    });
+    res.json({ success: true, message: `Smart AI reminders processed for ${result.count} pending fee accounts.` });
+  } catch (error) {
+    return sendSafeError(res, error, 'Error sending payment reminders.');
   }
 });
 
 /**
  * GET /api/ai/analytics/predictions
- * Runs predictive analysis on maintenance issues and revenue
  */
-router.get('/analytics/predictions', verifyToken, checkRole(['owner', 'warden']), async (req, res) => {
+router.get('/analytics/predictions', verifyToken, checkRole(['owner', 'warden']), aiLimiter, async (req, res) => {
   try {
     const { generatePredictions } = require('../utils/aiAnalyticsService');
-    const predictions = await generatePredictions();
+    const predictions = await getOrSetCache('ai:predictions', 180, async () => generatePredictions());
     res.json(predictions);
   } catch (error) {
-    res.status(500).json({ message: 'Error generating predictions', error: error.message });
+    return sendSafeError(res, error, 'Error generating predictions.');
   }
 });
 
 /**
  * GET /api/ai/reports/warden-summary
- * Generates an HTML operational report for the warden
  */
-router.get('/reports/warden-summary', verifyToken, checkRole(['warden', 'owner']), async (req, res) => {
+router.get('/reports/warden-summary', verifyToken, checkRole(['warden', 'owner']), aiLimiter, async (req, res) => {
   try {
     const complaints = await Complaint.find().populate('student', 'name roomNumber');
     const rooms = await Room.find();
-    
+
     const openComplaints = complaints.filter(c => c.status !== 'resolved');
     const vacantRooms = rooms.filter(r => r.status === 'vacant').length;
     const highPriorityIssues = openComplaints.filter(c => c.priority === 'high');
@@ -184,7 +234,6 @@ router.get('/reports/warden-summary', verifyToken, checkRole(['warden', 'owner']
       console.warn('AI report generation fallback triggered:', aiErr.message);
     }
 
-    // Graceful fallback: Deliver structured operational report directly from MongoDB snapshot
     if (!htmlReport) {
       htmlReport = `
         <h1>StayTrack Hostel Operational Status Report</h1>
@@ -199,22 +248,21 @@ router.get('/reports/warden-summary', verifyToken, checkRole(['warden', 'owner']
           <li><strong>Total Rooms Managed:</strong> ${rooms.length} rooms</li>
         </ul>
 
-        <h2>Predictive Maintenance & Inspection Recommendations</h2>
+        <h2>Predictive Maintenance &amp; Inspection Recommendations</h2>
         <p>${highPriorityIssues.length > 0 ? `<strong>Immediate Attention Required:</strong> ${highPriorityIssues.length} high-priority tickets are pending. Staff should prioritize inspection of affected suites.` : 'No critical emergencies detected. Routine maintenance cycles are on schedule.'}</p>
         <p>${vacantRooms > 0 ? `<strong>Occupancy Optimization:</strong> ${vacantRooms} rooms are vacant and ready for student allocation or deep cleaning.` : 'Hostel is operating near peak capacity.'}</p>
 
         <h2>Recent Complaint Log Summary</h2>
         <ul>
-          ${openComplaints.slice(0, 5).map(c => `<li><strong>${c.title}</strong> (${c.category || 'General'}) - Status: <em>${c.status}</em></li>`).join('') || '<li>All student complaints are currently resolved.</li>'}
+          ${openComplaints.slice(0, 5).map(c => `<li><strong>${escapeHtml(c.title)}</strong> (${escapeHtml(c.category || 'General')}) - Status: <em>${escapeHtml(c.status)}</em></li>`).join('') || '<li>All student complaints are currently resolved.</li>'}
         </ul>
       `;
     }
 
-    res.setHeader('Content-Type', 'text/html');
-    res.send(htmlReport);
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(sanitizeHtmlReport(htmlReport));
   } catch (error) {
-    console.error('Error generating warden report:', error);
-    res.status(500).json({ message: 'Error generating report', error: error.message });
+    return sendSafeError(res, error, 'Error generating report.');
   }
 });
 

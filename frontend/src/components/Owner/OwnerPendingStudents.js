@@ -52,7 +52,13 @@ function OwnerPendingStudents({ token }) {
               <tr key={payment._id}>
                 <td>{payment.student?.name || 'Unknown Student'}</td>
                 <td>Room {payment.room?.roomNumber || 'Unassigned'}</td>
-                <td><a href={`tel:${payment.student?.phone}`}>{payment.student?.phone || '-'}</a></td>
+                <td>
+                  {payment.student?.phone ? (
+                    <a href={`tel:${payment.student.phone}`}>{payment.student.phone}</a>
+                  ) : (
+                    <span>Not Provided</span>
+                  )}
+                </td>
                 <td>{payment.month}</td>
                 <td className="amount">₹{payment.amount}</td>
               </tr>

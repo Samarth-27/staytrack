@@ -4,27 +4,47 @@ const router = express.Router();
 const Poll = require('../models/Poll');
 const User = require('../models/User');
 const { verifyToken, checkRole } = require('../middleware/auth');
+const { validateObjectIdParam, sendSafeError } = require('../middleware/security');
+const { logAuditAction } = require('../utils/auditLogger');
+const { getOrSetCache, invalidateCacheKeys } = require('../utils/cacheService');
+
+const ALLOWED_CATEGORIES = new Set([
+  'plumber',
+  'electrician',
+  'carpenter',
+  'ac_repair',
+  'cleaning',
+  'payment_reminder',
+  'general'
+]);
 
 /**
  * GET ACTIVE POLLS
- * Accessible by students, wardens, owners
+ * Students receive aggregated option counts and ONLY their own response (no PII leak of other students).
  */
 router.get('/active', verifyToken, async (req, res) => {
   try {
-    const userId = req.user.userId || req.user._id;
-    const polls = await Poll.find({ status: 'active' }).sort({ createdAt: -1 });
+    const userId = req.user.userId;
+    const isAdmin = req.user.role === 'warden' || req.user.role === 'owner';
+    const rawPolls = await getOrSetCache('polls:active', 60, async () => {
+      return await Poll.find({ status: 'active' }).sort({ createdAt: -1 }).lean();
+    });
 
-    const formattedPolls = polls.map(poll => {
-      const pollObj = poll.toObject();
-      const userResponse = poll.responses.find(r => r.student && r.student.toString() === userId.toString());
-      
-      // Calculate summary stats
-      const totalResponses = poll.responses.length;
+    const formattedPolls = rawPolls.map(poll => {
+      const pollObj = { ...poll };
+      const responses = pollObj.responses || [];
+      const userResponse = responses.find(r => r.student && r.student.toString() === userId.toString());
+
+      const totalResponses = responses.length;
       const optionCounts = {};
-      (poll.options || []).forEach(opt => { optionCounts[opt] = 0; });
-      poll.responses.forEach(r => {
+      (pollObj.options || []).forEach(opt => { optionCounts[opt] = 0; });
+      responses.forEach(r => {
         optionCounts[r.selectedOption] = (optionCounts[r.selectedOption] || 0) + 1;
       });
+
+      if (!isAdmin) {
+        delete pollObj.responses;
+      }
 
       return {
         ...pollObj,
@@ -41,95 +61,111 @@ router.get('/active', verifyToken, async (req, res) => {
 
     res.json(formattedPolls);
   } catch (error) {
-    res.status(500).json({ message: 'Error fetching active polls', error: error.message });
+    return sendSafeError(res, error, 'Error fetching active polls.');
   }
 });
 
 /**
  * GET ALL POLLS (Historical & Active)
- * For Warden and Owner management
+ * Warden & Owner only
  */
 router.get('/all', verifyToken, checkRole(['warden', 'owner']), async (req, res) => {
   try {
-    const polls = await Poll.find().sort({ createdAt: -1 });
+    const formattedPolls = await getOrSetCache('polls:all', 60, async () => {
+      const polls = await Poll.find().sort({ createdAt: -1 }).lean();
 
-    const formattedPolls = polls.map(poll => {
-      const pollObj = poll.toObject();
-      const totalResponses = poll.responses.length;
-      const optionCounts = {};
-      (poll.options || []).forEach(opt => { optionCounts[opt] = 0; });
-      
-      // Filter for rooms that requested service (e.g. selected an option starting with 'Yes' or not 'No')
-      const roomsNeedingService = poll.responses
-        .filter(r => r.selectedOption.toLowerCase().startsWith('yes'))
-        .map(r => ({
-          roomNumber: r.roomNumber || 'Unassigned',
-          studentName: r.studentName,
-          issueDetails: r.issueDetails || 'Needs inspection',
-          respondedAt: r.respondedAt
-        }))
-        .sort((a, b) => (Number(a.roomNumber) || 0) - (Number(b.roomNumber) || 0));
+      return polls.map(poll => {
+        const responses = poll.responses || [];
+        const totalResponses = responses.length;
+        const optionCounts = {};
+        (poll.options || []).forEach(opt => { optionCounts[opt] = 0; });
 
-      poll.responses.forEach(r => {
-        optionCounts[r.selectedOption] = (optionCounts[r.selectedOption] || 0) + 1;
+        const roomsNeedingService = responses
+          .filter(r => r.selectedOption.toLowerCase().startsWith('yes'))
+          .map(r => ({
+            roomNumber: r.roomNumber || 'Unassigned',
+            studentName: r.studentName,
+            issueDetails: r.issueDetails || 'Needs inspection',
+            respondedAt: r.respondedAt
+          }))
+          .sort((a, b) => (Number(a.roomNumber) || 0) - (Number(b.roomNumber) || 0));
+
+        responses.forEach(r => {
+          optionCounts[r.selectedOption] = (optionCounts[r.selectedOption] || 0) + 1;
+        });
+
+        return {
+          ...poll,
+          totalResponses,
+          optionCounts,
+          roomsNeedingService
+        };
       });
-
-      return {
-        ...pollObj,
-        totalResponses,
-        optionCounts,
-        roomsNeedingService
-      };
     });
 
     res.json(formattedPolls);
   } catch (error) {
-    res.status(500).json({ message: 'Error fetching all polls', error: error.message });
+    return sendSafeError(res, error, 'Error fetching all polls.');
   }
 });
 
 /**
  * CREATE A NEW POLL / SERVICE ANNOUNCEMENT
- * Warden or Owner creates a poll (e.g. Plumber, Electrician, AC repair)
  */
 router.post('/', verifyToken, checkRole(['warden', 'owner']), async (req, res) => {
   try {
     const { title, category, description, scheduledDate, options } = req.body;
-    const userId = req.user.userId || req.user._id;
+    const userId = req.user.userId;
 
-    if (!title) {
-      return res.status(400).json({ message: 'Poll title is required' });
+    if (typeof title !== 'string' || !title.trim() || title.trim().length > 200) {
+      return res.status(400).json({ message: 'Valid poll title (1-200 chars) is required.' });
+    }
+
+    const safeCategory = ALLOWED_CATEGORIES.has(category) ? category : 'general';
+    const cleanOptions = Array.isArray(options) && options.length > 0
+      ? options.slice(0, 10).map(o => String(o).trim().slice(0, 120)).filter(Boolean)
+      : ['Yes (Need repair)', 'No (All good)'];
+
+    if (cleanOptions.length === 0) {
+      return res.status(400).json({ message: 'At least one valid poll option is required.' });
     }
 
     const poll = new Poll({
-      title,
-      category: category || 'general',
-      description: description || '',
+      title: title.trim(),
+      category: safeCategory,
+      description: typeof description === 'string' ? description.trim().slice(0, 1000) : '',
       scheduledDate: scheduledDate ? new Date(scheduledDate) : null,
       createdBy: userId,
-      options: (Array.isArray(options) && options.length > 0) 
-        ? options 
-        : ['Yes (Need repair)', 'No (All good)'],
+      options: cleanOptions,
       status: 'active'
     });
 
     await poll.save();
+
+    await logAuditAction({
+      req,
+      action: 'POLL_CREATED',
+      targetType: 'Poll',
+      targetId: poll._id,
+      details: { title: poll.title, category: poll.category }
+    });
+
+    await invalidateCacheKeys('polls:active', 'polls:all');
     res.status(201).json({ message: 'Poll announcement created successfully', poll });
   } catch (error) {
-    res.status(500).json({ message: 'Error creating poll', error: error.message });
+    return sendSafeError(res, error, 'Error creating poll.');
   }
 });
 
 /**
  * SUBMIT VOTE / RESPONSE
- * Student casts their vote and provides issue details if repair is needed
  */
-router.post('/:id/vote', verifyToken, checkRole(['student']), async (req, res) => {
+router.post('/:id/vote', verifyToken, checkRole(['student']), validateObjectIdParam('id'), async (req, res) => {
   try {
     const { selectedOption, issueDetails } = req.body;
-    const userId = req.user.userId || req.user._id;
+    const userId = req.user.userId;
 
-    if (!selectedOption) {
+    if (typeof selectedOption !== 'string' || !selectedOption.trim()) {
       return res.status(400).json({ message: 'Please select an option' });
     }
 
@@ -142,12 +178,16 @@ router.post('/:id/vote', verifyToken, checkRole(['student']), async (req, res) =
       return res.status(400).json({ message: 'This poll has ended and is now closed' });
     }
 
+    const trimmedOption = selectedOption.trim();
+    if (!Array.isArray(poll.options) || !poll.options.includes(trimmedOption)) {
+      return res.status(400).json({ message: 'Selected option is not valid for this poll.' });
+    }
+
     const student = await User.findById(userId);
     if (!student) {
       return res.status(404).json({ message: 'Student account not found' });
     }
 
-    // Check if student already responded
     const existingIndex = poll.responses.findIndex(
       r => r.student && r.student.toString() === userId.toString()
     );
@@ -156,8 +196,8 @@ router.post('/:id/vote', verifyToken, checkRole(['student']), async (req, res) =
       student: userId,
       studentName: student.name,
       roomNumber: student.roomNumber,
-      selectedOption,
-      issueDetails: issueDetails ? issueDetails.trim() : '',
+      selectedOption: trimmedOption,
+      issueDetails: typeof issueDetails === 'string' ? issueDetails.trim().slice(0, 500) : '',
       respondedAt: new Date()
     };
 
@@ -168,17 +208,17 @@ router.post('/:id/vote', verifyToken, checkRole(['student']), async (req, res) =
     }
 
     await poll.save();
-    res.json({ message: 'Your response has been recorded successfully', poll });
+    await invalidateCacheKeys('polls:active', 'polls:all');
+    res.json({ message: 'Your response has been recorded successfully', myResponse: responseData });
   } catch (error) {
-    res.status(500).json({ message: 'Error recording vote', error: error.message });
+    return sendSafeError(res, error, 'Error recording vote.');
   }
 });
 
 /**
  * CLOSE OR REOPEN A POLL
- * Warden/Owner can toggle status between active and closed
  */
-router.put('/:id/status', verifyToken, checkRole(['warden', 'owner']), async (req, res) => {
+router.put('/:id/status', verifyToken, checkRole(['warden', 'owner']), validateObjectIdParam('id'), async (req, res) => {
   try {
     const { status } = req.body;
     if (!['active', 'closed'].includes(status)) {
@@ -192,22 +232,42 @@ router.put('/:id/status', verifyToken, checkRole(['warden', 'owner']), async (re
     );
 
     if (!poll) return res.status(404).json({ message: 'Poll not found' });
+
+    await logAuditAction({
+      req,
+      action: 'POLL_STATUS_UPDATED',
+      targetType: 'Poll',
+      targetId: poll._id,
+      details: { status }
+    });
+
+    await invalidateCacheKeys('polls:active', 'polls:all');
     res.json({ message: `Poll marked as ${status}`, poll });
   } catch (error) {
-    res.status(500).json({ message: 'Error updating poll status', error: error.message });
+    return sendSafeError(res, error, 'Error updating poll status.');
   }
 });
 
 /**
  * DELETE POLL
  */
-router.delete('/:id', verifyToken, checkRole(['warden', 'owner']), async (req, res) => {
+router.delete('/:id', verifyToken, checkRole(['warden', 'owner']), validateObjectIdParam('id'), async (req, res) => {
   try {
     const poll = await Poll.findByIdAndDelete(req.params.id);
     if (!poll) return res.status(404).json({ message: 'Poll not found' });
+
+    await logAuditAction({
+      req,
+      action: 'POLL_DELETED',
+      targetType: 'Poll',
+      targetId: req.params.id,
+      details: { title: poll.title }
+    });
+
+    await invalidateCacheKeys('polls:active', 'polls:all');
     res.json({ message: 'Poll deleted successfully' });
   } catch (error) {
-    res.status(500).json({ message: 'Error deleting poll', error: error.message });
+    return sendSafeError(res, error, 'Error deleting poll.');
   }
 });
 

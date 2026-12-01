@@ -187,7 +187,10 @@ You MUST respond using this exact format:
     return reply;
   } catch (error) {
     console.error('Error processing AI request:', error);
-    const errorMsg = `You have encountered an error: ${error.message || 'Unable to process your request'}. Please correct your details and try again.`;
+    const detail = process.env.NODE_ENV === 'production'
+      ? 'Unable to process your request right now'
+      : (error.message || 'Unable to process your request');
+    const errorMsg = `You have encountered an error: ${detail}. Please correct your details and try again.`;
     try {
       await addMessageToMemory(user._id, sessionId, 'assistant', errorMsg);
     } catch (_) {}

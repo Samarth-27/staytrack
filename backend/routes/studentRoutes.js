@@ -1,17 +1,48 @@
 // backend/routes/studentRoutes.js
 const express = require('express');
+const rateLimit = require('express-rate-limit');
 const { verifyToken, checkRole } = require('../middleware/auth');
+const { validateImageDataUri, sendSafeError } = require('../middleware/security');
+
+const paymentSubmitLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: 'Too many payment submission requests. Please wait a few minutes.' }
+});
 const User = require('../models/User');
 const Room = require('../models/Room');
 const Payment = require('../models/Payment');
 const Complaint = require('../models/Complaint');
 const { generateMissingPayments } = require('../utils/paymentGenerator');
+const { formatPaymentsForClient } = require('../utils/helpers');
+const { invalidateCacheKeys } = require('../utils/cacheService');
 
 const router = express.Router();
 
+const ALLOWED_GENDERS = new Set(['Male', 'Female', 'Other', '']);
+const ALLOWED_BLOOD_GROUPS = new Set(['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-', '']);
+const ALLOWED_STUDY_STATUSES = new Set([
+  'Pursuing Degree',
+  'Internship / Job',
+  'Preparing for Competitive Exams',
+  'Distance / Online Learning',
+  'Completed / Other',
+  ''
+]);
+const ALLOWED_FOOD_PREFS = new Set(['Veg', 'Non-Veg', 'Jain', 'Eggetarian', '']);
+const ALLOWED_COMPLAINT_CATEGORIES = new Set(['maintenance', 'cleanliness', 'utilities', 'other']);
+const ALLOWED_COMPLAINT_PRIORITIES = new Set(['low', 'medium', 'high']);
+const ALLOWED_PAYMENT_MODES = new Set(['online', 'cash', '']);
+
+const cleanText = (val, maxLen = 150) => {
+  if (val === undefined || val === null) return undefined;
+  return String(val).trim().slice(0, maxLen);
+};
+
 /**
  * UPDATE PRESENCE STATUS
- * Student can mark if they are in the hostel or at home
  */
 router.put('/presence', verifyToken, checkRole(['student']), async (req, res) => {
   try {
@@ -19,28 +50,29 @@ router.put('/presence', verifyToken, checkRole(['student']), async (req, res) =>
     if (!['in_hostel', 'on_leave'].includes(presenceStatus)) {
       return res.status(400).json({ message: 'Invalid presence status' });
     }
-    
+
     const student = await User.findByIdAndUpdate(
       req.user.userId,
       { presenceStatus },
       { new: true }
     );
+    if (!student) return res.status(404).json({ message: 'Student not found' });
+
+    await invalidateCacheKeys('owner:dashboard', 'rooms:all');
     res.json({ message: 'Presence status updated', presenceStatus: student.presenceStatus });
   } catch (error) {
-    res.status(500).json({ message: 'Error updating presence status', error: error.message });
+    return sendSafeError(res, error, 'Error updating presence status.');
   }
 });
 
 /**
  * GET STUDENT PROFILE
- * Returns student info and room details with roommates
  */
 router.get('/profile', verifyToken, checkRole(['student']), async (req, res) => {
   try {
     const student = await User.findById(req.user.userId).select('-password');
     if (!student) return res.status(404).json({ message: 'Student not found' });
 
-    // Compute completion if not already computed
     if (student.profileCompletionPercentage === undefined || student.profileCompletionPercentage === 0) {
       student.calculateProfileCompletion();
       await student.save();
@@ -48,155 +80,129 @@ router.get('/profile', verifyToken, checkRole(['student']), async (req, res) => 
 
     let room = null;
     if (student.roomNumber) {
-      room = await Room.findOne({ roomNumber: student.roomNumber }).populate('students', '-password');
+      room = await Room.findOne({ roomNumber: student.roomNumber }).populate('students', 'name phone email username');
     }
     res.json({ student, room });
   } catch (error) {
-    res.status(500).json({ message: 'Error fetching profile', error: error.message });
+    return sendSafeError(res, error, 'Error fetching profile.');
   }
 });
 
 /**
  * UPDATE STUDENT PROFILE (KYC, STUDY STATUS & ACADEMICS)
- * Student updates comprehensive details: Aadhaar, Study Status, College, Guardians, Address, etc.
  */
 router.put('/profile', verifyToken, checkRole(['student']), async (req, res) => {
   try {
     const student = await User.findById(req.user.userId);
     if (!student) {
-      return res.status(404).json({ 
-        message: 'You have encountered an error: Student account not found. Please correct your details and try again.' 
+      return res.status(404).json({
+        message: 'Student account not found.'
       });
     }
 
     const {
-      name,
-      phone,
-      email,
-      aadharNumber,
-      dob,
-      gender,
-      bloodGroup,
-      studyStatus,
-      collegeName,
-      course,
-      branch,
-      currentYear,
-      enrollmentNumber,
-      fatherName,
-      fatherPhone,
-      motherName,
-      motherPhone,
-      guardianName,
-      guardianRelation,
-      guardianPhone,
-      guardianEmail,
-      emergencyContactName,
-      emergencyContactRelation,
-      emergencyContactPhone,
-      permanentAddress,
-      city,
-      state,
-      pincode,
-      foodPreference,
-      vehicleNumber,
-      medicalConditions
+      name, phone, email, aadharNumber, dob, gender, bloodGroup,
+      studyStatus, collegeName, course, branch, currentYear, enrollmentNumber,
+      fatherName, fatherPhone, motherName, motherPhone,
+      guardianName, guardianRelation, guardianPhone, guardianEmail,
+      emergencyContactName, emergencyContactRelation, emergencyContactPhone,
+      permanentAddress, city, state, pincode,
+      foodPreference, vehicleNumber, medicalConditions
     } = req.body;
 
-    // Aadhaar Validation: If provided, must be 12 digits
+    // Validate 12-digit Aadhaar
     if (aadharNumber !== undefined && aadharNumber !== null && String(aadharNumber).trim() !== '') {
       const cleanAadhar = String(aadharNumber).replace(/[\s-]/g, '');
       if (!/^\d{12}$/.test(cleanAadhar)) {
-        return res.status(400).json({ 
-          message: 'You have encountered an error: Aadhaar number must be a valid 12-digit number. Please correct your details and try again.' 
-        });
+        return res.status(400).json({ message: 'Aadhaar number must be a valid 12-digit number.' });
       }
       student.aadharNumber = cleanAadhar;
     }
 
-    // Phone Validation: If provided, must be 10 digits
-    if (phone !== undefined && phone !== null && String(phone).trim() !== '') {
-      const cleanPhone = String(phone).replace(/[\s-]/g, '');
-      if (!/^\d{10}$/.test(cleanPhone)) {
-        return res.status(400).json({ 
-          message: 'You have encountered an error: Phone number must be a valid 10-digit number. Please correct your details and try again.' 
-        });
+    // Validate 10-digit phone numbers
+    const phoneChecks = [
+      ['phone', phone, 'Phone number'],
+      ['guardianPhone', guardianPhone, 'Guardian phone number'],
+      ['emergencyContactPhone', emergencyContactPhone, 'Emergency contact phone number'],
+      ['fatherPhone', fatherPhone, 'Father phone number'],
+      ['motherPhone', motherPhone, 'Mother phone number']
+    ];
+    for (const [field, rawVal, label] of phoneChecks) {
+      if (rawVal !== undefined && rawVal !== null && String(rawVal).trim() !== '') {
+        const cleaned = String(rawVal).replace(/[\s-]/g, '');
+        if (!/^\d{10}$/.test(cleaned)) {
+          return res.status(400).json({ message: `${label} must be a valid 10-digit number.` });
+        }
+        student[field] = cleaned;
       }
-      student.phone = cleanPhone;
     }
 
-    // Guardian Phone Validation: If provided, must be 10 digits
-    if (guardianPhone !== undefined && guardianPhone !== null && String(guardianPhone).trim() !== '') {
-      const cleanGPhone = String(guardianPhone).replace(/[\s-]/g, '');
-      if (!/^\d{10}$/.test(cleanGPhone)) {
-        return res.status(400).json({ 
-          message: 'You have encountered an error: Guardian phone number must be a valid 10-digit number. Please correct your details and try again.' 
-        });
-      }
-      student.guardianPhone = cleanGPhone;
-    }
-
-    // Emergency Contact Phone Validation: If provided, must be 10 digits
-    if (emergencyContactPhone !== undefined && emergencyContactPhone !== null && String(emergencyContactPhone).trim() !== '') {
-      const cleanEPhone = String(emergencyContactPhone).replace(/[\s-]/g, '');
-      if (!/^\d{10}$/.test(cleanEPhone)) {
-        return res.status(400).json({ 
-          message: 'You have encountered an error: Emergency contact phone number must be a valid 10-digit number. Please correct your details and try again.' 
-        });
-      }
-      student.emergencyContactPhone = cleanEPhone;
-    }
-
-    // Pincode Validation: If provided, must be 6 digits
+    // Validate 6-digit pincode
     if (pincode !== undefined && pincode !== null && String(pincode).trim() !== '') {
       const cleanPin = String(pincode).replace(/\s/g, '');
       if (!/^\d{6}$/.test(cleanPin)) {
-        return res.status(400).json({ 
-          message: 'You have encountered an error: PIN code must be a valid 6-digit number. Please correct your details and try again.' 
-        });
+        return res.status(400).json({ message: 'PIN code must be a valid 6-digit number.' });
       }
       student.pincode = cleanPin;
     }
 
-    // Basic & Personal
-    if (name && name.trim()) student.name = name.trim();
-    if (email !== undefined) student.email = email.trim();
-    if (dob !== undefined) student.dob = dob;
-    if (gender !== undefined) student.gender = gender;
-    if (bloodGroup !== undefined) student.bloodGroup = bloodGroup;
+    // Validate emails
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (email !== undefined && String(email).trim() !== '') {
+      const cleanEmail = String(email).trim().slice(0, 120);
+      if (!emailRegex.test(cleanEmail)) {
+        return res.status(400).json({ message: 'Invalid email address.' });
+      }
+      student.email = cleanEmail;
+    }
+    if (guardianEmail !== undefined && String(guardianEmail).trim() !== '') {
+      const cleanGEmail = String(guardianEmail).trim().slice(0, 120);
+      if (!emailRegex.test(cleanGEmail)) {
+        return res.status(400).json({ message: 'Invalid guardian email address.' });
+      }
+      student.guardianEmail = cleanGEmail;
+    }
 
-    // Academic & Study Status
-    if (studyStatus !== undefined) student.studyStatus = studyStatus;
-    if (collegeName !== undefined) student.collegeName = collegeName.trim();
-    if (course !== undefined) student.course = course.trim();
-    if (branch !== undefined) student.branch = branch.trim();
-    if (currentYear !== undefined) student.currentYear = currentYear;
-    if (enrollmentNumber !== undefined) student.enrollmentNumber = enrollmentNumber.trim();
+    // Validate enums
+    if (gender !== undefined) {
+      if (!ALLOWED_GENDERS.has(gender)) return res.status(400).json({ message: 'Invalid gender value.' });
+      student.gender = gender;
+    }
+    if (bloodGroup !== undefined) {
+      if (!ALLOWED_BLOOD_GROUPS.has(bloodGroup)) return res.status(400).json({ message: 'Invalid blood group.' });
+      student.bloodGroup = bloodGroup;
+    }
+    if (studyStatus !== undefined) {
+      if (!ALLOWED_STUDY_STATUSES.has(studyStatus)) return res.status(400).json({ message: 'Invalid study status.' });
+      student.studyStatus = studyStatus;
+    }
+    if (foodPreference !== undefined) {
+      if (!ALLOWED_FOOD_PREFS.has(foodPreference)) return res.status(400).json({ message: 'Invalid food preference.' });
+      student.foodPreference = foodPreference;
+    }
 
-    // Parents & Guardian
-    if (fatherName !== undefined) student.fatherName = fatherName.trim();
-    if (fatherPhone !== undefined) student.fatherPhone = fatherPhone.trim();
-    if (motherName !== undefined) student.motherName = motherName.trim();
-    if (motherPhone !== undefined) student.motherPhone = motherPhone.trim();
-    if (guardianName !== undefined) student.guardianName = guardianName.trim();
-    if (guardianRelation !== undefined) student.guardianRelation = guardianRelation.trim();
-    if (guardianEmail !== undefined) student.guardianEmail = guardianEmail.trim();
+    if (name && String(name).trim()) student.name = cleanText(name, 80);
+    if (dob !== undefined) student.dob = cleanText(dob, 30);
+    if (collegeName !== undefined) student.collegeName = cleanText(collegeName, 150);
+    if (course !== undefined) student.course = cleanText(course, 80);
+    if (branch !== undefined) student.branch = cleanText(branch, 80);
+    if (currentYear !== undefined) student.currentYear = cleanText(currentYear, 40);
+    if (enrollmentNumber !== undefined) student.enrollmentNumber = cleanText(enrollmentNumber, 60);
 
-    // Emergency Contact
-    if (emergencyContactName !== undefined) student.emergencyContactName = emergencyContactName.trim();
-    if (emergencyContactRelation !== undefined) student.emergencyContactRelation = emergencyContactRelation.trim();
+    if (fatherName !== undefined) student.fatherName = cleanText(fatherName, 80);
+    if (motherName !== undefined) student.motherName = cleanText(motherName, 80);
+    if (guardianName !== undefined) student.guardianName = cleanText(guardianName, 80);
+    if (guardianRelation !== undefined) student.guardianRelation = cleanText(guardianRelation, 50);
 
-    // Address
-    if (permanentAddress !== undefined) student.permanentAddress = permanentAddress.trim();
-    if (city !== undefined) student.city = city.trim();
-    if (state !== undefined) student.state = state.trim();
+    if (emergencyContactName !== undefined) student.emergencyContactName = cleanText(emergencyContactName, 80);
+    if (emergencyContactRelation !== undefined) student.emergencyContactRelation = cleanText(emergencyContactRelation, 50);
 
-    // Hostel Preferences
-    if (foodPreference !== undefined) student.foodPreference = foodPreference;
-    if (vehicleNumber !== undefined) student.vehicleNumber = vehicleNumber.trim();
-    if (medicalConditions !== undefined) student.medicalConditions = medicalConditions.trim();
+    if (permanentAddress !== undefined) student.permanentAddress = cleanText(permanentAddress, 300);
+    if (city !== undefined) student.city = cleanText(city, 80);
+    if (state !== undefined) student.state = cleanText(state, 80);
+    if (vehicleNumber !== undefined) student.vehicleNumber = cleanText(vehicleNumber, 30);
+    if (medicalConditions !== undefined) student.medicalConditions = cleanText(medicalConditions, 300);
 
-    // Calculate Completion
     student.calculateProfileCompletion();
     student.profileUpdatedAt = new Date();
 
@@ -205,7 +211,7 @@ router.put('/profile', verifyToken, checkRole(['student']), async (req, res) => 
     const updatedProfile = await User.findById(student._id).select('-password');
     let room = null;
     if (updatedProfile.roomNumber) {
-      room = await Room.findOne({ roomNumber: updatedProfile.roomNumber }).populate('students', '-password');
+      room = await Room.findOne({ roomNumber: updatedProfile.roomNumber }).populate('students', 'name phone email username');
     }
 
     res.json({
@@ -214,29 +220,29 @@ router.put('/profile', verifyToken, checkRole(['student']), async (req, res) => 
       room
     });
   } catch (error) {
-    res.status(500).json({ 
-      message: `You have encountered an error: ${error.message}. Please correct your details and try again.`, 
-      error: error.message 
-    });
+    return sendSafeError(res, error, 'Error updating student profile.');
   }
 });
 
 /**
  * SUBMIT COMPLAINT
- * Student can submit complaints about room/utilities
  */
 router.post('/complaint', verifyToken, checkRole(['student']), async (req, res) => {
   try {
     const { title, description, category, priority } = req.body;
     if (!title || !description || !category) {
-      return res.status(400).json({ 
-        message: 'You have encountered an error: Title, description, or category is missing. Please correct your details and submit again.' 
-      });
+      return res.status(400).json({ message: 'Title, description, and category are required.' });
     }
+
+    if (!ALLOWED_COMPLAINT_CATEGORIES.has(category)) {
+      return res.status(400).json({ message: 'Invalid complaint category.' });
+    }
+
+    const safePriority = ALLOWED_COMPLAINT_PRIORITIES.has(priority) ? priority : 'medium';
 
     const student = await User.findById(req.user.userId);
     if (!student) {
-      return res.status(404).json({ message: 'You have encountered an error: Student account not found. Please log in again.' });
+      return res.status(404).json({ message: 'Student account not found.' });
     }
 
     let room = null;
@@ -245,35 +251,40 @@ router.post('/complaint', verifyToken, checkRole(['student']), async (req, res) 
     }
 
     if (!room) {
-      return res.status(400).json({ 
-        message: 'You have encountered an error: No valid room assigned. Please contact the warden to allocate your room details before submitting complaints.' 
+      return res.status(400).json({
+        message: 'No valid room assigned. Please contact the warden to allocate your room.'
       });
+    }
+
+    const cleanTitle = cleanText(title, 150);
+    const cleanDescription = cleanText(description, 2000);
+    if (!cleanTitle || !cleanDescription) {
+      return res.status(400).json({ message: 'Complaint title and description cannot be empty.' });
     }
 
     const complaint = new Complaint({
       student: req.user.userId,
       room: room._id,
-      title,
-      description,
+      title: cleanTitle,
+      description: cleanDescription,
       category,
-      priority: priority || 'medium'
+      priority: safePriority
     });
 
     await complaint.save();
 
-    // Trigger AI Analysis asynchronously
+    await invalidateCacheKeys('owner:dashboard', 'reports:complaints', 'ai:predictions');
     const analyzeComplaint = require('../utils/aiComplaintAnalyzer');
-    analyzeComplaint(complaint._id, title, description).catch(err => console.error('AI Analysis trigger error:', err));
+    analyzeComplaint(complaint._id, cleanTitle, cleanDescription).catch(err => console.error('AI Analysis trigger error:', err));
 
     res.status(201).json({ message: 'Complaint submitted', complaint });
   } catch (error) {
-    res.status(500).json({ message: `You have encountered an error: ${error.message}. Please correct your details and try again.`, error: error.message });
+    return sendSafeError(res, error, 'Error submitting complaint.');
   }
 });
 
 /**
  * GET MY COMPLAINTS
- * Student can view their own complaints
  */
 router.get('/complaints', verifyToken, checkRole(['student']), async (req, res) => {
   try {
@@ -282,33 +293,56 @@ router.get('/complaints', verifyToken, checkRole(['student']), async (req, res) 
       .sort({ createdAt: -1 });
     res.json(complaints);
   } catch (error) {
-    res.status(500).json({ message: `You have encountered an error: ${error.message}. Please correct your details and try again.`, error: error.message });
+    return sendSafeError(res, error, 'Error fetching complaints.');
   }
 });
 
 /**
  * MAKE PAYMENT
- * Student pays monthly rent (Rs 3500)
+ * Strictly validates payment modes, uploaded proof images (MIME + binary magic bytes + size),
+ * and computes totals on the backend (never trusting client-submitted amounts).
  */
-router.post('/payment', verifyToken, checkRole(['student']), async (req, res) => {
+router.post('/payment', verifyToken, checkRole(['student']), paymentSubmitLimiter, async (req, res) => {
   try {
-    const { month, messMode, rentMode, messTransactionId, messScreenshotUrl, rentTransactionId, rentScreenshotUrl, screenshotUrl } = req.body;
+    const { month, messMode = '', rentMode = '', messTransactionId, messScreenshotUrl, rentTransactionId, rentScreenshotUrl } = req.body;
 
-    const monthRegex = /^\d{4}-\d{2}$/;
+    const monthRegex = /^\d{4}-(0[1-9]|1[0-2])$/;
     if (!month || !monthRegex.test(month)) {
-      return res.status(400).json({ message: 'You have encountered an error: Invalid month format. Please correct your details to use YYYY-MM.' });
+      return res.status(400).json({ message: 'Invalid month format. Use YYYY-MM (01-12).' });
     }
 
     const currentMonthStr = new Date().toISOString().slice(0, 7);
     if (month > currentMonthStr) {
-      return res.status(400).json({ message: 'You have encountered an error: Cannot submit payments for future months. Please correct your month selection.' });
+      return res.status(400).json({ message: 'Cannot submit payments for future months.' });
     }
-    
+
+    if (!ALLOWED_PAYMENT_MODES.has(messMode) || !ALLOWED_PAYMENT_MODES.has(rentMode)) {
+      return res.status(400).json({ message: 'Invalid payment mode specified.' });
+    }
+
+    if (!messMode && !rentMode) {
+      return res.status(400).json({ message: 'Please select payment mode for mess or rent.' });
+    }
+
+    if (messScreenshotUrl) {
+      const checkMessImg = validateImageDataUri(messScreenshotUrl);
+      if (!checkMessImg.valid) {
+        return res.status(400).json({ message: `Mess proof upload rejected: ${checkMessImg.reason}` });
+      }
+    }
+
+    if (rentScreenshotUrl) {
+      const checkRentImg = validateImageDataUri(rentScreenshotUrl);
+      if (!checkRentImg.valid) {
+        return res.status(400).json({ message: `Rent proof upload rejected: ${checkRentImg.reason}` });
+      }
+    }
+
     if (messMode === 'online' && !messTransactionId && !messScreenshotUrl) {
-      return res.status(400).json({ message: 'You have encountered an error: Transaction ID or screenshot is required for online mess payment. Please correct your details and upload proof.' });
+      return res.status(400).json({ message: 'Transaction ID or screenshot is required for online mess payment.' });
     }
     if (rentMode === 'online' && !rentTransactionId && !rentScreenshotUrl) {
-      return res.status(400).json({ message: 'You have encountered an error: Transaction ID or screenshot is required for online rent payment. Please correct your details and upload proof.' });
+      return res.status(400).json({ message: 'Transaction ID or screenshot is required for online rent payment.' });
     }
 
     const student = await User.findById(req.user.userId);
@@ -319,20 +353,27 @@ router.post('/payment', verifyToken, checkRole(['student']), async (req, res) =>
     const roomId = room ? room._id : null;
 
     let payment = await Payment.findOne({ student: req.user.userId, month });
-    
-    const onlineAmount = (messMode === 'online' ? 5000 : 0) + (rentMode === 'online' ? 3500 : 0);
-    const cashAmount = (messMode === 'cash' ? 5000 : 0) + (rentMode === 'cash' ? 3500 : 0);
-    const hasScreenshot = !!(messScreenshotUrl || rentScreenshotUrl);
+    const penalty = payment ? (Number(payment.penaltyAmount) || 0) : 0;
+
+    // Server-authoritative fee calculation (never trust frontend amounts)
+    const messFee = 5000;
+    const rentFee = (room?.rentAmount || 3500) + penalty;
+    const onlineAmount = (messMode === 'online' ? messFee : 0) + (rentMode === 'online' ? rentFee : 0);
+    const cashAmount = (messMode === 'cash' ? messFee : 0) + (rentMode === 'cash' ? rentFee : 0);
+    const hasScreenshot = Boolean(messScreenshotUrl || rentScreenshotUrl);
+
+    const cleanMessTx = cleanText(messTransactionId, 80);
+    const cleanRentTx = cleanText(rentTransactionId, 80);
 
     if (payment) {
       if (payment.status === 'paid') {
         return res.status(400).json({ message: 'Payment for this month has already been verified and paid.' });
       }
       payment.status = 'pending_verification';
-      payment.messTransactionId = messTransactionId;
-      payment.messScreenshotUrl = messScreenshotUrl;
-      payment.rentTransactionId = rentTransactionId;
-      payment.rentScreenshotUrl = rentScreenshotUrl;
+      payment.messTransactionId = cleanMessTx;
+      payment.messScreenshotUrl = messScreenshotUrl || undefined;
+      payment.rentTransactionId = cleanRentTx;
+      payment.rentScreenshotUrl = rentScreenshotUrl || undefined;
       payment.onlineAmount = onlineAmount;
       payment.cashAmount = cashAmount;
       payment.amount = onlineAmount + cashAmount;
@@ -344,10 +385,10 @@ router.post('/payment', verifyToken, checkRole(['student']), async (req, res) =>
         room: roomId,
         month,
         status: 'pending_verification',
-        messTransactionId,
-        messScreenshotUrl,
-        rentTransactionId,
-        rentScreenshotUrl,
+        messTransactionId: cleanMessTx,
+        messScreenshotUrl: messScreenshotUrl || undefined,
+        rentTransactionId: cleanRentTx,
+        rentScreenshotUrl: rentScreenshotUrl || undefined,
         onlineAmount,
         cashAmount,
         amount: onlineAmount + cashAmount,
@@ -356,21 +397,21 @@ router.post('/payment', verifyToken, checkRole(['student']), async (req, res) =>
       await payment.save();
     }
 
-    const ocrUrl = messScreenshotUrl || rentScreenshotUrl || screenshotUrl;
+    const ocrUrl = messScreenshotUrl || rentScreenshotUrl;
     if (ocrUrl) {
       const processReceiptOCR = require('../utils/aiOcrService');
       processReceiptOCR(payment._id, ocrUrl).catch(err => console.error('AI OCR trigger error:', err));
     }
 
-    res.json({ message: 'Payment recorded', payment });
+    await invalidateCacheKeys('owner:dashboard', 'reports:payments', 'reports:revenue', 'ai:predictions');
+    res.json({ message: 'Payment recorded', payment: formatPaymentsForClient([payment])[0] });
   } catch (error) {
-    res.status(500).json({ message: 'Error processing payment', error: error.message });
+    return sendSafeError(res, error, 'Error processing payment.');
   }
 });
 
 /**
  * GET MY PAYMENT HISTORY
- * Student can view all their payments
  */
 router.get('/payments', verifyToken, checkRole(['student']), async (req, res) => {
   try {
@@ -379,12 +420,12 @@ router.get('/payments', verifyToken, checkRole(['student']), async (req, res) =>
     const payments = await Payment.find({ student: req.user.userId })
       .populate('student', 'name email roomNumber phone enrollmentNumber collegeName')
       .populate('room', 'roomNumber block floor')
-      .select('-screenshotUrl')
-      .sort({ createdAt: -1 });
+      .sort({ createdAt: -1 })
+      .lean();
 
-    res.json(payments);
+    res.json(formatPaymentsForClient(payments));
   } catch (error) {
-    res.status(500).json({ message: 'Error fetching payments', error: error.message });
+    return sendSafeError(res, error, 'Error fetching payments.');
   }
 });
 

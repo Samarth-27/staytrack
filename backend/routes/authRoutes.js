@@ -1,6 +1,8 @@
 // backend/routes/authRoutes.js
 const express = require('express');
+const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
+const rateLimit = require('express-rate-limit');
 const User = require('../models/User');
 const Room = require('../models/Room');
 const Payment = require('../models/Payment');
@@ -9,36 +11,153 @@ const Poll = require('../models/Poll');
 const SecurityDeposit = require('../models/SecurityDeposit');
 const AIMemory = require('../models/AIMemory');
 
-const { verifyToken, checkRole } = require('../middleware/auth');
+const { verifyToken, checkRole, getJwtSecret } = require('../middleware/auth');
+const { sendSafeError } = require('../middleware/security');
+const { createCaptchaChallenge, verifyCaptchaChallenge } = require('../utils/captchaService');
+const { logAuditAction } = require('../utils/auditLogger');
+const { invalidateCacheKeys } = require('../utils/cacheService');
+
 const router = express.Router();
+
+const captchaLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: 'Too many CAPTCHA requests. Please wait a few minutes.' }
+});
+
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 15,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: 'Too many login attempts from this IP. Please try again after 15 minutes.' }
+});
+
+const maintenanceLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: 'Too many administrative maintenance requests.' }
+});
+
+const verifyMaintenanceSecret = (providedSecret) => {
+  const expectedSecret = process.env.RESET_SECRET;
+  if (!expectedSecret || typeof providedSecret !== 'string') {
+    return false;
+  }
+  const a = Buffer.from(providedSecret);
+  const b = Buffer.from(expectedSecret);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+};
+
+/**
+ * CAPTCHA CHALLENGE ROUTE
+ * Generates an SVG visual challenge + signed single-use token for public login form
+ */
+router.get('/captcha', captchaLimiter, (req, res) => {
+  try {
+    const challenge = createCaptchaChallenge();
+    res.json(challenge);
+  } catch (error) {
+    return sendSafeError(res, error, 'Unable to generate security CAPTCHA.');
+  }
+});
+
+/**
+ * VERIFY SESSION / CURRENT USER ROUTE
+ * Frontend validates role and account status directly from backend instead of trusting localStorage
+ */
+router.get('/me', verifyToken, async (req, res) => {
+  res.json({
+    user: {
+      id: req.user.userId,
+      name: req.user.name,
+      username: req.user.username,
+      role: req.user.role,
+      roomNumber: req.user.roomNumber,
+      status: req.user.status
+    }
+  });
+});
 
 /**
  * LOGIN ROUTE
- * Takes username & password, returns JWT token
+ * Verifies CAPTCHA, validates credentials, logs security events, and returns short-lived JWT
  */
-router.post('/login', async (req, res) => {
+router.post('/login', loginLimiter, async (req, res) => {
   try {
-    const { username, password } = req.body;
+    const { username, password, captchaToken, captchaAnswer, turnstileToken } = req.body;
 
-    const user = await User.findOne({ username });
+    const captchaResult = await verifyCaptchaChallenge({
+      captchaToken,
+      captchaAnswer,
+      turnstileToken,
+      remoteIp: req.ip
+    });
+
+    if (!captchaResult.valid) {
+      await logAuditAction({
+        req,
+        action: 'LOGIN_CAPTCHA_FAILED',
+        status: 'blocked',
+        details: { username: typeof username === 'string' ? username : '' }
+      });
+      return res.status(400).json({ message: captchaResult.reason });
+    }
+
+    if (typeof username !== 'string' || typeof password !== 'string' || !username.trim() || !password) {
+      return res.status(400).json({ message: 'Username and password are required.' });
+    }
+
+    const cleanUsername = username.trim();
+    const user = await User.findOne({ username: cleanUsername });
     if (!user) {
+      await logAuditAction({
+        req,
+        action: 'LOGIN_FAILED',
+        status: 'failure',
+        details: { username: cleanUsername, reason: 'unknown_user' }
+      });
       return res.status(401).json({ message: 'Invalid credentials' });
     }
 
     if (user.status === 'archived') {
+      await logAuditAction({
+        req,
+        actor: user,
+        action: 'LOGIN_BLOCKED_ARCHIVED',
+        status: 'blocked'
+      });
       return res.status(403).json({ message: 'Account suspended. Please contact the warden.' });
     }
 
     const isPasswordValid = await user.comparePassword(password);
     if (!isPasswordValid) {
+      await logAuditAction({
+        req,
+        actor: user,
+        action: 'LOGIN_FAILED',
+        status: 'failure',
+        details: { reason: 'bad_password' }
+      });
       return res.status(401).json({ message: 'Invalid credentials' });
     }
 
     const token = jwt.sign(
       { userId: user._id, username: user.username, role: user.role, name: user.name },
-      process.env.JWT_SECRET || 'staytrack-secret-2024',
-      { expiresIn: '7d' }
+      getJwtSecret(),
+      { expiresIn: '24h', algorithm: 'HS256' }
     );
+
+    await logAuditAction({
+      req,
+      actor: user,
+      action: 'LOGIN_SUCCESS',
+      status: 'success'
+    });
 
     res.json({
       message: 'Login successful',
@@ -46,18 +165,19 @@ router.post('/login', async (req, res) => {
       user: {
         id: user._id,
         name: user.name,
+        username: user.username,
         role: user.role,
         roomNumber: user.roomNumber
       }
     });
   } catch (error) {
-    res.status(500).json({ message: 'Login error', error: error.message });
+    return sendSafeError(res, error, 'Login error.');
   }
 });
 
 /**
  * REGISTER ROUTE
- * Creates new user account (student/warden/owner)
+ * Creates new student account (Warden/Owner only)
  */
 router.post('/register', verifyToken, checkRole(['warden', 'owner']), async (req, res) => {
   try {
@@ -68,45 +188,80 @@ router.post('/register', verifyToken, checkRole(['warden', 'owner']), async (req
     }
 
     if (role !== 'student') {
-      return res.status(403).json({ message: 'Unauthorized: Can only register as student' });
+      return res.status(403).json({ message: 'Unauthorized: Can only register student accounts.' });
     }
 
-    const existingUser = await User.findOne({ username });
+    const cleanUsername = String(username).trim();
+    if (!/^[a-zA-Z0-9_.-]{3,32}$/.test(cleanUsername)) {
+      return res.status(400).json({ message: 'Username must be 3-32 alphanumeric characters (._- allowed).' });
+    }
+
+    if (typeof password !== 'string' || password.length < 8) {
+      return res.status(400).json({ message: 'Password must be at least 8 characters long.' });
+    }
+
+    if (phone !== undefined && phone !== '' && !/^\d{10}$/.test(String(phone).replace(/[\s-]/g, ''))) {
+      return res.status(400).json({ message: 'Phone number must be 10 digits.' });
+    }
+
+    let parsedRoomNumber = null;
+    if (roomNumber !== undefined && roomNumber !== null && roomNumber !== '') {
+      parsedRoomNumber = Number(roomNumber);
+      if (!Number.isInteger(parsedRoomNumber) || parsedRoomNumber < 100 || parsedRoomNumber > 999) {
+        return res.status(400).json({ message: 'Invalid room number.' });
+      }
+    }
+
+    const existingUser = await User.findOne({ username: cleanUsername });
     if (existingUser) {
       return res.status(400).json({ message: 'Username already exists' });
     }
 
     const user = new User({
-      name,
-      username,
+      name: String(name).trim().slice(0, 80),
+      username: cleanUsername,
       password,
-      role,
-      phone,
-      roomNumber: role === 'student' ? roomNumber : null
+      role: 'student',
+      phone: phone ? String(phone).replace(/[\s-]/g, '') : undefined,
+      roomNumber: parsedRoomNumber
     });
 
     await user.save();
+
+    await logAuditAction({
+      req,
+      action: 'STUDENT_REGISTERED',
+      targetType: 'User',
+      targetId: user._id,
+      details: { username: user.username, roomNumber: parsedRoomNumber }
+    });
+
+    await invalidateCacheKeys('owner:dashboard', 'rooms:all', 'reports:students:');
     res.status(201).json({ message: 'User created successfully', userId: user._id });
   } catch (error) {
-    res.status(500).json({ message: 'Error creating user', error: error.message });
+    return sendSafeError(res, error, 'Error creating user.');
   }
 });
 
 /**
  * SYSTEM INITIALIZATION
- * Creates default owner and warden (run once)
+ * Creates default owner and warden once when explicitly enabled outside already-initialized environments
  */
-router.post('/init', async (req, res) => {
+router.post('/init', maintenanceLimiter, async (req, res) => {
   try {
+    if (process.env.NODE_ENV === 'production' && process.env.ALLOW_SYSTEM_INIT !== 'true') {
+      return res.status(403).json({ message: 'System initialization endpoint is disabled in production.' });
+    }
+
     const existingOwner = await User.findOne({ role: 'owner' });
     if (existingOwner) {
-      return res.json({ message: 'System already initialized' });
+      return res.status(403).json({ message: 'System already initialized' });
     }
 
     const owner = new User({
       name: 'StayTrack Owner',
       username: 'owner',
-      password: 'owner@123',
+      password: process.env.DEFAULT_OWNER_PASSWORD || 'owner@123',
       role: 'owner',
       phone: '9999999999'
     });
@@ -114,7 +269,7 @@ router.post('/init', async (req, res) => {
     const warden = new User({
       name: 'StayTrack Warden',
       username: 'warden',
-      password: 'warden@123',
+      password: process.env.DEFAULT_WARDEN_PASSWORD || 'warden@123',
       role: 'warden',
       phone: '9999999998'
     });
@@ -122,64 +277,69 @@ router.post('/init', async (req, res) => {
     await owner.save();
     await warden.save();
 
-    res.json({
-      message: 'System initialized successfully',
-      credentials: {
-        owner: { username: 'owner', password: 'owner@123' },
-        warden: { username: 'warden', password: 'warden@123' }
-      }
+    await logAuditAction({
+      req,
+      action: 'SYSTEM_INITIALIZED',
+      targetType: 'System'
     });
+
+    res.json({ message: 'System initialized successfully' });
   } catch (error) {
-    res.status(500).json({ message: 'Error initializing system', error: error.message });
+    return sendSafeError(res, error, 'Error initializing system.');
   }
 });
 
 /**
  * CHANGE PASSWORD
- * Allows any logged-in user to change their password safely
+ * Allows authenticated users to change their password safely
  */
-router.put('/change-password', verifyToken, async (req, res) => {
+router.put('/change-password', loginLimiter, verifyToken, async (req, res) => {
   try {
     const { currentPassword, newPassword } = req.body;
+    if (typeof currentPassword !== 'string' || typeof newPassword !== 'string') {
+      return res.status(400).json({ message: 'Current and new passwords are required.' });
+    }
+
     const user = await User.findById(req.user.userId);
-    
     if (!user) return res.status(404).json({ message: 'User not found' });
 
     const isMatch = await user.comparePassword(currentPassword);
     if (!isMatch) return res.status(400).json({ message: 'Current password is incorrect' });
 
-    if (newPassword.length < 6) {
-      return res.status(400).json({ message: 'New password must be at least 6 characters' });
+    if (newPassword.length < 8) {
+      return res.status(400).json({ message: 'New password must be at least 8 characters' });
     }
 
     user.password = newPassword;
     await user.save();
+
+    await logAuditAction({
+      req,
+      action: 'PASSWORD_CHANGED',
+      targetType: 'User',
+      targetId: user._id
+    });
+
     res.json({ message: 'Password changed successfully' });
   } catch (error) {
-    res.status(500).json({ message: 'Server error', error: error.message });
+    return sendSafeError(res, error, 'Error changing password.');
   }
 });
 
 /**
  * PRODUCTION DATABASE CLEANUP & RESET
- * Endpoint: POST /api/auth/clean-live-data
- * Completely wipes mock/prefilled testing records:
- * - Deletes all student accounts
- * - Deletes all transactions and invoice records
- * - Deletes all complaints
- * - Deletes all service polls
- * - Deletes all security deposits
- * - Deletes all AI chat history
- * - Resets all 39 rooms (101-118, 201-221) to 100% vacant state with 0 occupants
- * - Ensures Owner ('owner') and Warden ('warden') accounts exist with clean active status
+ * Strictly requires Owner JWT + configured RESET_SECRET (constant-time verified)
  */
-router.post('/clean-live-data', async (req, res) => {
+router.post('/clean-live-data', maintenanceLimiter, verifyToken, checkRole(['owner']), async (req, res) => {
   try {
     const { secret } = req.body;
-    const expectedSecret = process.env.RESET_SECRET || 'staytrack-prod-clean-2026';
-
-    if (secret !== expectedSecret) {
-      return res.status(403).json({ message: 'Unauthorized: Invalid production cleanup secret key' });
+    if (!verifyMaintenanceSecret(secret)) {
+      await logAuditAction({
+        req,
+        action: 'DB_CLEAN_BLOCKED',
+        status: 'blocked'
+      });
+      return res.status(403).json({ message: 'Unauthorized: Invalid or unconfigured cleanup secret key.' });
     }
 
     // 1. Delete all student accounts
@@ -239,7 +399,7 @@ router.post('/clean-live-data', async (req, res) => {
       owner = new User({
         name: 'StayTrack Owner',
         username: 'owner',
-        password: 'owner@123',
+        password: process.env.DEFAULT_OWNER_PASSWORD || crypto.randomBytes(16).toString('hex'),
         role: 'owner',
         phone: '9999999999',
         status: 'active'
@@ -256,7 +416,7 @@ router.post('/clean-live-data', async (req, res) => {
       warden = new User({
         name: 'StayTrack Warden',
         username: 'warden',
-        password: 'warden@123',
+        password: process.env.DEFAULT_WARDEN_PASSWORD || crypto.randomBytes(16).toString('hex'),
         role: 'warden',
         phone: '9999999998',
         status: 'active'
@@ -270,6 +430,14 @@ router.post('/clean-live-data', async (req, res) => {
 
     console.log('🧹 Live database cleaned successfully for real production deployment!');
 
+    await logAuditAction({
+      req,
+      action: 'DB_CLEANED',
+      targetType: 'System',
+      details: { deletedStudentsCount: studentDeleteRes.deletedCount, totalRooms }
+    });
+
+    await invalidateCacheKeys('owner:dashboard', 'rooms:all', 'polls:', 'reports:', 'ai:', 'auth:user:');
     res.json({
       success: true,
       message: 'StayTrack live database has been completely cleaned and prepared for real hostel deployment.',
@@ -286,25 +454,24 @@ router.post('/clean-live-data', async (req, res) => {
       }
     });
   } catch (error) {
-    console.error('Cleanup error:', error);
-    res.status(500).json({ message: 'Error cleaning database', error: error.message });
+    return sendSafeError(res, error, 'Error cleaning database.');
   }
 });
 
 /**
  * POPULATE ALL 39 ROOMS WITH DIVERSE INDIAN STUDENTS
- * Endpoint: POST /api/auth/populate-indian-students
- * Fills all rooms (101-118, 201-221) with 78 students (2 per room)
- * Assigns realistic Indian names, room assignments, active status,
- * November 2026 fee records, realistic complaints, and service polls.
+ * Strictly requires Owner JWT + configured RESET_SECRET
  */
-router.post('/populate-indian-students', async (req, res) => {
+router.post('/populate-indian-students', maintenanceLimiter, verifyToken, checkRole(['owner']), async (req, res) => {
   try {
     const { secret } = req.body;
-    const expectedSecret = process.env.RESET_SECRET || 'staytrack-prod-clean-2026';
-
-    if (secret !== expectedSecret) {
-      return res.status(403).json({ message: 'Unauthorized: Invalid population secret key' });
+    if (!verifyMaintenanceSecret(secret)) {
+      await logAuditAction({
+        req,
+        action: 'DB_POPULATE_BLOCKED',
+        status: 'blocked'
+      });
+      return res.status(403).json({ message: 'Unauthorized: Invalid or unconfigured population secret key.' });
     }
 
     const indianStudentsData = [
@@ -632,6 +799,14 @@ router.post('/populate-indian-students', async (req, res) => {
 
     console.log(`✅ Populated ${totalStudents} Indian students across ${occupiedRooms} rooms!`);
 
+    await logAuditAction({
+      req,
+      action: 'DB_POPULATED',
+      targetType: 'System',
+      details: { totalStudents, occupiedRooms }
+    });
+
+    await invalidateCacheKeys('owner:dashboard', 'rooms:all', 'polls:', 'reports:', 'ai:', 'auth:user:');
     res.json({
       success: true,
       message: 'All 39 hostel rooms have been fully populated with authentic Indian students.',
@@ -648,20 +823,11 @@ router.post('/populate-indian-students', async (req, res) => {
           totalRevenuePending: pendingCount * 8500
         },
         complaintsCount: 4,
-        pollsCount: 1,
-        sampleCredentials: [
-          { username: 'stu101a', password: 'student@123', name: 'Aarav Sharma', room: 101 },
-          { username: 'stu101b', password: 'student@123', name: 'Vivaan Patel', room: 101 },
-          { username: 'stu102a', password: 'student@123', name: 'Aditya Verma', room: 102 },
-          { username: 'stu102b', password: 'student@123', name: 'Vihaan Mehta', room: 102 },
-          { username: 'stu221a', password: 'student@123', name: 'Eashan Namboodiri', room: 221 },
-          { username: 'stu221b', password: 'student@123', name: 'Ishaan Jain', room: 221 }
-        ]
+        pollsCount: 1
       }
     });
   } catch (error) {
-    console.error('Population error:', error);
-    res.status(500).json({ message: 'Error populating Indian students', error: error.message });
+    return sendSafeError(res, error, 'Error populating Indian students.');
   }
 });
 

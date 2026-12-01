@@ -90,6 +90,11 @@ const userSchema = new mongoose.Schema({
   profileUpdatedAt: { type: Date }
 });
 
+// Performance Indexes for hot queries (directory, room occupancy, mess presence)
+userSchema.index({ role: 1, status: 1, createdAt: -1 });
+userSchema.index({ roomNumber: 1, status: 1 });
+userSchema.index({ role: 1, status: 1, presenceStatus: 1 });
+
 // Calculate Profile Completion Percentage
 userSchema.methods.calculateProfileCompletion = function() {
   const fields = [

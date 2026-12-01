@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { API_BASE_URL } from '../../api/config';
+import { API_BASE_URL, viewProtectedScreenshot } from '../../api/config';
 
 const API_URL = API_BASE_URL;
 
@@ -143,9 +143,15 @@ function WardenPayments({ token }) {
                 <td>
                   {payment.hasScreenshot ? (
                     <div style={{display:'flex', flexDirection:'column', gap:'4px', fontSize: '12px'}}>
-                      {payment.messScreenshotUrl && <a href={`${API_URL}/payment/${payment._id}/screenshot?type=mess`} target="_blank" rel="noreferrer" download="Mess_Proof.jpg" style={{ color: '#3498db' }}>📄 Mess Proof</a>}
-                      {payment.rentScreenshotUrl && <a href={`${API_URL}/payment/${payment._id}/screenshot?type=rent`} target="_blank" rel="noreferrer" download="Rent_Proof.jpg" style={{ color: '#3498db' }}>📄 Rent Proof</a>}
-                      {(!payment.messScreenshotUrl && !payment.rentScreenshotUrl && payment.screenshotUrl) && <a href={`${API_URL}/payment/${payment._id}/screenshot`} target="_blank" rel="noreferrer" download="Payment_Proof.jpg" style={{ color: '#3498db' }}>📄 View Proof</a>}
+                      {(payment.hasMessScreenshot || payment.messScreenshotUrl) && (
+                        <button type="button" onClick={() => viewProtectedScreenshot(payment._id, 'mess')} style={{ background: 'none', border: 'none', padding: 0, textAlign: 'left', cursor: 'pointer', color: '#3498db', textDecoration: 'underline' }}>📄 Mess Proof</button>
+                      )}
+                      {(payment.hasRentScreenshot || payment.rentScreenshotUrl) && (
+                        <button type="button" onClick={() => viewProtectedScreenshot(payment._id, 'rent')} style={{ background: 'none', border: 'none', padding: 0, textAlign: 'left', cursor: 'pointer', color: '#3498db', textDecoration: 'underline' }}>📄 Rent Proof</button>
+                      )}
+                      {(!payment.hasMessScreenshot && !payment.hasRentScreenshot && !payment.messScreenshotUrl && !payment.rentScreenshotUrl && (payment.hasLegacyScreenshot || payment.screenshotUrl)) && (
+                        <button type="button" onClick={() => viewProtectedScreenshot(payment._id)} style={{ background: 'none', border: 'none', padding: 0, textAlign: 'left', cursor: 'pointer', color: '#3498db', textDecoration: 'underline' }}>📄 View Proof</button>
+                      )}
                     </div>
                   ) : '-'}
                 </td>

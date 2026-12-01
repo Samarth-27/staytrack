@@ -1,0 +1,16 @@
+User-agent: *
+Allow: /
+Allow: /faq
+Allow: /contact
+Allow: /privacy-policy
+Allow: /terms
+Disallow: /admin
+Disallow: /wp-admin
+Disallow: /ops-owner-portal
+Disallow: /ops-warden-portal
+Disallow: /student
+Disallow: /dashboard
+Disallow: /thank-you
+Disallow: /api
+
+Sitemap: https://staytrack-nine.vercel.app/sitemap.xml

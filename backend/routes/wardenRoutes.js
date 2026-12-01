@@ -1,32 +1,36 @@
 // backend/routes/wardenRoutes.js
 const express = require('express');
 const { verifyToken, checkRole } = require('../middleware/auth');
+const { isValidObjectId, validateObjectIdParam, sendSafeError } = require('../middleware/security');
+const { logAuditAction } = require('../utils/auditLogger');
 const User = require('../models/User');
 const Room = require('../models/Room');
 const Payment = require('../models/Payment');
 const Complaint = require('../models/Complaint');
 const { generateMissingPayments } = require('../utils/paymentGenerator');
+const { formatPaymentsForClient } = require('../utils/helpers');
+const { getOrSetCache, invalidateCacheKeys } = require('../utils/cacheService');
 
 const router = express.Router();
 
+const ALLOWED_COMPLAINT_STATUSES = new Set(['open', 'in-progress', 'resolved']);
+
 /**
  * GET ALL STUDENTS
- * Warden and Owner can see all students to manage/inspect them with full profiles
  */
 router.get('/students', verifyToken, checkRole(['warden', 'owner']), async (req, res) => {
   try {
     const students = await User.find({ role: 'student' }).select('-password').sort({ createdAt: -1 });
     res.json(students);
   } catch (error) {
-    res.status(500).json({ message: 'Error fetching students', error: error.message });
+    return sendSafeError(res, error, 'Error fetching students.');
   }
 });
 
 /**
  * GET SINGLE STUDENT FULL DOSSIER
- * Warden and Owner can inspect a student's full KYC, academic, guardian, and room details
  */
-router.get('/student/:id', verifyToken, checkRole(['warden', 'owner']), async (req, res) => {
+router.get('/student/:id', verifyToken, checkRole(['warden', 'owner']), validateObjectIdParam('id'), async (req, res) => {
   try {
     const student = await User.findOne({ _id: req.params.id, role: 'student' }).select('-password');
     if (!student) {
@@ -38,76 +42,90 @@ router.get('/student/:id', verifyToken, checkRole(['warden', 'owner']), async (r
       room = await Room.findOne({ roomNumber: student.roomNumber }).populate('students', 'name phone email username');
     }
 
-    const payments = await Payment.find({ student: student._id }).sort({ createdAt: -1 }).limit(12);
+    const payments = await Payment.find({ student: student._id }).sort({ createdAt: -1 }).limit(12).lean();
     const complaints = await Complaint.find({ student: student._id }).sort({ createdAt: -1 }).limit(5);
 
     res.json({
       student,
       room,
-      payments,
+      payments: formatPaymentsForClient(payments),
       complaints
     });
   } catch (error) {
-    res.status(500).json({ message: 'Error fetching student dossier', error: error.message });
+    return sendSafeError(res, error, 'Error fetching student dossier.');
   }
 });
 
 /**
  * UPDATE STUDENT DETAILS
- * Warden can update a student's basic details (e.g., name)
  */
-router.put('/student/:id', verifyToken, checkRole(['warden']), async (req, res) => {
+router.put('/student/:id', verifyToken, checkRole(['warden']), validateObjectIdParam('id'), async (req, res) => {
   try {
     const { name } = req.body;
+    if (typeof name !== 'string' || !name.trim() || name.trim().length > 80) {
+      return res.status(400).json({ message: 'Valid student name (1-80 chars) is required.' });
+    }
+
     const student = await User.findOneAndUpdate(
       { _id: req.params.id, role: 'student' },
-      { name },
+      { name: name.trim() },
       { new: true }
     ).select('-password');
-    
+
     if (!student) return res.status(404).json({ message: 'Student not found' });
+
+    await logAuditAction({
+      req,
+      action: 'STUDENT_UPDATED',
+      targetType: 'User',
+      targetId: student._id,
+      details: { name: student.name }
+    });
+
+    await invalidateCacheKeys('rooms:all', 'reports:students:');
     res.json(student);
   } catch (error) {
-    res.status(500).json({ message: 'Error updating student', error: error.message });
+    return sendSafeError(res, error, 'Error updating student.');
   }
 });
 
 /**
  * ASSIGN STUDENT TO ROOM
- * Warden assigns student to room (max 2 per room)
  */
 router.post('/assign-room', verifyToken, checkRole(['warden']), async (req, res) => {
   try {
     const { studentId, roomNumber } = req.body;
 
-    const student = await User.findById(studentId);
-    if (!student) return res.status(404).json({ message: 'Student not found' });
-    
-    const oldRoomNumber = student.roomNumber;
-
-    let room = await Room.findOne({ roomNumber });
-    if (!room) {
-      room = new Room({ roomNumber });
+    if (!isValidObjectId(studentId)) {
+      return res.status(400).json({ message: 'Valid studentId is required.' });
     }
 
-    // We no longer push to room.students since occupancy is dynamic based on User collection.
-    // We just check if the room would be full.
-    const occupants = await User.countDocuments({ roomNumber, status: { $ne: 'archived' } });
+    const parsedRoom = Number(roomNumber);
+    if (!Number.isInteger(parsedRoom) || parsedRoom < 100 || parsedRoom > 999) {
+      return res.status(400).json({ message: 'Valid roomNumber is required.' });
+    }
+
+    const student = await User.findOne({ _id: studentId, role: 'student' });
+    if (!student) return res.status(404).json({ message: 'Student not found' });
+
+    const oldRoomNumber = student.roomNumber;
+
+    let room = await Room.findOne({ roomNumber: parsedRoom });
+    if (!room) {
+      room = new Room({ roomNumber: parsedRoom });
+    }
+
+    const occupants = await User.countDocuments({ roomNumber: parsedRoom, status: { $ne: 'archived' } });
     if (occupants >= room.capacity) {
       return res.status(400).json({ message: 'Room is full' });
     }
 
-    if (occupants + 1 >= room.capacity) {
-      room.status = 'occupied';
-    } else {
-      room.status = 'vacant';
-    }
+    room.status = occupants + 1 >= room.capacity ? 'occupied' : 'vacant';
     await room.save();
 
-    await User.findByIdAndUpdate(studentId, { roomNumber });
+    await User.findByIdAndUpdate(studentId, { roomNumber: parsedRoom });
 
-    // Update old room status if they were moved
-    if (oldRoomNumber && oldRoomNumber !== roomNumber) {
+    if (oldRoomNumber && oldRoomNumber !== parsedRoom) {
       const oldRoom = await Room.findOne({ roomNumber: oldRoomNumber });
       if (oldRoom) {
         const oldOccupants = await User.countDocuments({ roomNumber: oldRoomNumber, status: { $ne: 'archived' } });
@@ -116,39 +134,50 @@ router.post('/assign-room', verifyToken, checkRole(['warden']), async (req, res)
       }
     }
 
+    await logAuditAction({
+      req,
+      action: 'ROOM_ASSIGNED',
+      targetType: 'User',
+      targetId: student._id,
+      details: { oldRoomNumber, newRoomNumber: parsedRoom }
+    });
+
+    await invalidateCacheKeys('owner:dashboard', 'rooms:all', 'reports:students:');
     res.json({ message: 'Student assigned to room', room });
   } catch (error) {
-    res.status(500).json({ message: 'Error assigning room', error: error.message });
+    return sendSafeError(res, error, 'Error assigning room.');
   }
 });
 
 /**
  * GET ALL ROOMS
- * Warden can see all rooms with their occupants
  */
 router.get('/rooms', verifyToken, checkRole(['warden', 'owner']), async (req, res) => {
   try {
-    const rooms = await Room.find().lean();
-    const students = await User.find({ role: 'student', status: { $ne: 'archived' } }).select('-password').lean();
-    
-    const roomsWithOccupants = rooms.map(r => {
-      const occupants = students.filter(s => s.roomNumber === r.roomNumber);
-      return {
-        ...r,
-        students: occupants,
-        status: occupants.length >= r.capacity ? 'occupied' : 'vacant'
-      };
+    const roomsWithOccupants = await getOrSetCache('rooms:all', 60, async () => {
+      const [rooms, students] = await Promise.all([
+        Room.find().lean(),
+        User.find({ role: 'student', status: { $ne: 'archived' } }).select('-password').lean()
+      ]);
+
+      return rooms.map(r => {
+        const occupants = students.filter(s => s.roomNumber === r.roomNumber);
+        return {
+          ...r,
+          students: occupants,
+          status: occupants.length >= r.capacity ? 'occupied' : 'vacant'
+        };
+      });
     });
-    
+
     res.json(roomsWithOccupants);
   } catch (error) {
-    res.status(500).json({ message: 'Error fetching rooms', error: error.message });
+    return sendSafeError(res, error, 'Error fetching rooms.');
   }
 });
 
 /**
  * GET ALL COMPLAINTS
- * Warden can see all complaints to handle them
  */
 router.get('/complaints', verifyToken, checkRole(['warden']), async (req, res) => {
   try {
@@ -158,32 +187,45 @@ router.get('/complaints', verifyToken, checkRole(['warden']), async (req, res) =
       .sort({ createdAt: -1 });
     res.json(complaints);
   } catch (error) {
-    res.status(500).json({ message: 'Error fetching complaints', error: error.message });
+    return sendSafeError(res, error, 'Error fetching complaints.');
   }
 });
 
 /**
  * UPDATE COMPLAINT STATUS
- * Warden updates: open → in-progress → resolved
  */
-router.put('/complaint/:id', verifyToken, checkRole(['warden']), async (req, res) => {
+router.put('/complaint/:id', verifyToken, checkRole(['warden']), validateObjectIdParam('id'), async (req, res) => {
   try {
     const { status, wardenResponse } = req.body;
+    if (!ALLOWED_COMPLAINT_STATUSES.has(status)) {
+      return res.status(400).json({ message: 'Invalid complaint status.' });
+    }
+
+    const cleanResponse = typeof wardenResponse === 'string' ? wardenResponse.trim().slice(0, 1000) : '';
     const complaint = await Complaint.findByIdAndUpdate(
       req.params.id,
-      { status, wardenResponse, resolvedAt: status === 'resolved' ? Date.now() : null },
+      { status, wardenResponse: cleanResponse, resolvedAt: status === 'resolved' ? Date.now() : null },
       { new: true }
     );
     if (!complaint) return res.status(404).json({ message: 'Complaint not found' });
+
+    await logAuditAction({
+      req,
+      action: 'COMPLAINT_UPDATED',
+      targetType: 'Complaint',
+      targetId: complaint._id,
+      details: { status }
+    });
+
+    await invalidateCacheKeys('owner:dashboard', 'reports:complaints', 'ai:predictions');
     res.json(complaint);
   } catch (error) {
-    res.status(500).json({ message: 'Error updating complaint', error: error.message });
+    return sendSafeError(res, error, 'Error updating complaint.');
   }
 });
 
 /**
  * GET ALL PAYMENTS
- * Warden tracks student payments
  */
 router.get('/payments', verifyToken, checkRole(['warden']), async (req, res) => {
   try {
@@ -191,87 +233,112 @@ router.get('/payments', verifyToken, checkRole(['warden']), async (req, res) => 
     const payments = await Payment.find()
       .populate('student', 'name roomNumber')
       .populate('room', 'roomNumber')
-      .select('-screenshotUrl')
-      .sort({ createdAt: -1 });
-    res.json(payments);
+      .sort({ createdAt: -1 })
+      .lean();
+    res.json(formatPaymentsForClient(payments));
   } catch (error) {
-    res.status(500).json({ message: 'Error fetching payments', error: error.message });
+    return sendSafeError(res, error, 'Error fetching payments.');
   }
 });
 
 /**
  * MARK PAYMENT AS PAID
- * Warden confirms when student pays
  */
-router.put('/payment/:id', verifyToken, checkRole(['warden']), async (req, res) => {
+router.put('/payment/:id', verifyToken, checkRole(['warden']), validateObjectIdParam('id'), async (req, res) => {
   try {
     const existingPayment = await Payment.findById(req.params.id);
     if (!existingPayment) {
       return res.status(404).json({ message: 'Payment not found' });
     }
 
-    let updateFields = { status: 'paid', paidDate: Date.now() };
-    
-    // If it was a manual mark-paid from pending (meaning physical cash), assign full amount to cash
+    const updateFields = { status: 'paid', paidDate: Date.now() };
     if (existingPayment.status === 'pending' && existingPayment.onlineAmount === 0 && existingPayment.cashAmount === 0) {
       updateFields.cashAmount = existingPayment.amount || 8500;
     }
 
-    const payment = await Payment.findByIdAndUpdate(
-      req.params.id,
-      updateFields,
-      { new: true }
-    );
-    res.json(payment);
+    const payment = await Payment.findByIdAndUpdate(req.params.id, updateFields, { new: true }).lean();
+
+    await logAuditAction({
+      req,
+      action: 'PAYMENT_APPROVED',
+      targetType: 'Payment',
+      targetId: req.params.id,
+      details: { amount: payment.amount, month: payment.month }
+    });
+
+    await invalidateCacheKeys('owner:dashboard', 'reports:payments', 'reports:revenue', 'ai:predictions');
+    res.json(formatPaymentsForClient([payment])[0]);
   } catch (error) {
-    res.status(500).json({ message: 'Error updating payment', error: error.message });
+    return sendSafeError(res, error, 'Error updating payment.');
   }
 });
 
 /**
  * REJECT PAYMENT
- * Warden rejects a fake or incorrect payment proof
  */
-router.put('/payment/:id/reject', verifyToken, checkRole(['warden']), async (req, res) => {
+router.put('/payment/:id/reject', verifyToken, checkRole(['warden']), validateObjectIdParam('id'), async (req, res) => {
   try {
     const payment = await Payment.findByIdAndUpdate(
       req.params.id,
-      { 
-        status: 'pending', 
-        screenshotUrl: null, 
-        hasScreenshot: false, 
+      {
+        status: 'pending',
+        screenshotUrl: null,
+        messScreenshotUrl: null,
+        rentScreenshotUrl: null,
+        hasScreenshot: false,
         transactionId: null,
+        messTransactionId: null,
+        rentTransactionId: null,
         onlineAmount: 0,
         cashAmount: 0,
         amount: 8500
       },
       { new: true }
-    );
+    ).lean();
     if (!payment) return res.status(404).json({ message: 'Payment not found' });
-    res.json(payment);
+
+    await logAuditAction({
+      req,
+      action: 'PAYMENT_REJECTED',
+      targetType: 'Payment',
+      targetId: req.params.id,
+      details: { month: payment.month }
+    });
+
+    await invalidateCacheKeys('owner:dashboard', 'reports:payments', 'reports:revenue', 'ai:predictions');
+    res.json(formatPaymentsForClient([payment])[0]);
   } catch (error) {
-    res.status(500).json({ message: 'Error rejecting payment', error: error.message });
+    return sendSafeError(res, error, 'Error rejecting payment.');
   }
 });
 
 /**
  * WAIVE LATE FEE PENALTY
- * Warden removes the penalty amount for a student
  */
-router.put('/payment/:id/waive-penalty', verifyToken, checkRole(['warden']), async (req, res) => {
+router.put('/payment/:id/waive-penalty', verifyToken, checkRole(['warden']), validateObjectIdParam('id'), async (req, res) => {
   try {
     const payment = await Payment.findByIdAndUpdate(
       req.params.id,
-      { 
+      {
         penaltyAmount: 0,
         penaltyWaived: true
       },
       { new: true }
-    );
+    ).lean();
     if (!payment) return res.status(404).json({ message: 'Payment not found' });
-    res.json(payment);
+
+    await logAuditAction({
+      req,
+      action: 'PENALTY_WAIVED',
+      targetType: 'Payment',
+      targetId: req.params.id,
+      details: { month: payment.month }
+    });
+
+    await invalidateCacheKeys('owner:dashboard', 'reports:payments', 'reports:revenue');
+    res.json(formatPaymentsForClient([payment])[0]);
   } catch (error) {
-    res.status(500).json({ message: 'Error waiving penalty', error: error.message });
+    return sendSafeError(res, error, 'Error waiving penalty.');
   }
 });
 

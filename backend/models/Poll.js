@@ -33,4 +33,7 @@ const pollSchema = new mongoose.Schema({
   createdAt: { type: Date, default: Date.now }
 });
 
+pollSchema.index({ status: 1, createdAt: -1 });
+pollSchema.index({ category: 1, createdAt: -1 });
+
 module.exports = mongoose.model('Poll', pollSchema);

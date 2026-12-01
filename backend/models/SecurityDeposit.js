@@ -55,6 +55,9 @@ const securityDepositSchema = new mongoose.Schema({
   updatedAt: { type: Date, default: Date.now }
 });
 
+securityDepositSchema.index({ refundStatus: 1, vacatedAt: -1 });
+securityDepositSchema.index({ student: 1, createdAt: -1 });
+
 // Calculate net refund amount before saving
 securityDepositSchema.pre('save', function() {
   const original = Number(this.originalDepositAmount) || 0;

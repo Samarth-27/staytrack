@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
+import DOMPurify from 'dompurify';
 import { BrainCircuit, Loader2, FileText, AlertTriangle, CheckCircle, TrendingUp, Sparkles, MessageSquare } from 'lucide-react';
 import { API_BASE_URL } from '../../api/config';
 
@@ -79,6 +80,11 @@ function WardenAIOverview({ token }) {
         responseType: 'text' // Since it returns HTML
       });
       
+      const safeReportBody = DOMPurify.sanitize(String(response.data || ''), {
+        FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'form'],
+        FORBID_ATTR: ['onerror', 'onload', 'onclick', 'onmouseover']
+      });
+
       const fullHtml = `
         <!DOCTYPE html>
         <html>
@@ -105,11 +111,8 @@ function WardenAIOverview({ token }) {
             <div class="header-meta">
               <strong>StayTrack Enterprise AI Copilot</strong> &bull; Official Warden Operational Status Report
             </div>
-            ${response.data}
+            ${safeReportBody}
             <div class="footer">Generated automatically by StayTrack Enterprise AI Copilot on ${new Date().toLocaleString('en-IN')}</div>
-            <script>
-              window.onload = function() { window.print(); }
-            </script>
           </body>
         </html>
       `;
@@ -118,6 +121,10 @@ function WardenAIOverview({ token }) {
         reportWindow.document.open();
         reportWindow.document.write(fullHtml);
         reportWindow.document.close();
+        reportWindow.focus();
+        setTimeout(() => {
+          try { reportWindow.print(); } catch (_) {}
+        }, 250);
       } else {
         // Fallback: If popup was blocked, create blob and open/download
         const blob = new Blob([fullHtml], { type: 'text/html' });

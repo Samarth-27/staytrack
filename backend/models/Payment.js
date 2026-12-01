@@ -46,4 +46,10 @@ const paymentSchema = new mongoose.Schema({
   createdAt: { type: Date, default: Date.now }
 });
 
+// Performance Indexes for payment lookups, dashboards, and monthly billing reports
+paymentSchema.index({ student: 1, month: 1 });
+paymentSchema.index({ student: 1, createdAt: -1 });
+paymentSchema.index({ status: 1, createdAt: -1 });
+paymentSchema.index({ status: 1, month: 1, paidDate: -1 });
+
 module.exports = mongoose.model('Payment', paymentSchema);

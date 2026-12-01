@@ -6,20 +6,25 @@ exports.generateSecurePassword = () => {
   const letters = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
   const numbers = '0123456789';
   const symbols = '!@#$%^&*';
-  
-  let password = '';
-  // Ensure at least one of each type
-  password += letters[Math.floor(Math.random() * letters.length)];
-  password += numbers[Math.floor(Math.random() * numbers.length)];
-  password += symbols[Math.floor(Math.random() * symbols.length)];
-  
   const allChars = letters + numbers + symbols;
-  for (let i = 3; i < 12; i++) {
-    password += allChars[Math.floor(Math.random() * allChars.length)];
+
+  const chars = [
+    letters[crypto.randomInt(0, letters.length)],
+    numbers[crypto.randomInt(0, numbers.length)],
+    symbols[crypto.randomInt(0, symbols.length)]
+  ];
+
+  for (let i = 3; i < 14; i++) {
+    chars.push(allChars[crypto.randomInt(0, allChars.length)]);
   }
-  
-  // Shuffle password
-  return password.split('').sort(() => 0.5 - Math.random()).join('');
+
+  // Fisher-Yates shuffle using CSPRNG
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = crypto.randomInt(0, i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+
+  return chars.join('');
 };
 
 exports.sendEmail = async (to, subject, text, html) => {
@@ -112,4 +117,27 @@ exports.generateComplaintReport = (complaints) => {
     created: exports.formatDate(c.createdAt),
     description: c.description
   }));
+};
+
+/**
+ * Strips raw base64/URL proof fields from payment list responses and exposes safe boolean flags.
+ * Actual proof images are served exclusively through the authenticated screenshot endpoint.
+ */
+exports.formatPaymentsForClient = (payments) => {
+  return (payments || []).map((p) => {
+    const obj = typeof p.toObject === 'function' ? p.toObject() : { ...p };
+    const hasMessScreenshot = Boolean(obj.messScreenshotUrl);
+    const hasRentScreenshot = Boolean(obj.rentScreenshotUrl);
+    const hasLegacyScreenshot = Boolean(obj.screenshotUrl);
+    delete obj.messScreenshotUrl;
+    delete obj.rentScreenshotUrl;
+    delete obj.screenshotUrl;
+    return {
+      ...obj,
+      hasMessScreenshot,
+      hasRentScreenshot,
+      hasLegacyScreenshot,
+      hasScreenshot: Boolean(obj.hasScreenshot || hasMessScreenshot || hasRentScreenshot || hasLegacyScreenshot)
+    };
+  });
 };

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
-import { API_BASE_URL } from '../../api/config';
+import { API_BASE_URL, viewProtectedScreenshot } from '../../api/config';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 
@@ -106,17 +106,17 @@ function OwnerPayments({ token }) {
                 <td>
                   {payment.hasScreenshot ? (
                     <div style={{display:'flex', flexDirection:'column', gap:'4px', fontSize: '12px'}}>
-                      {payment.rentScreenshotUrl && (
-                        <a href={`${API_URL}/payment/${payment._id}/screenshot?type=rent`} target="_blank" rel="noreferrer" download="Rent_Proof.jpg" style={{ color: '#3498db', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                      {(payment.hasRentScreenshot || payment.rentScreenshotUrl) && (
+                        <button type="button" onClick={() => viewProtectedScreenshot(payment._id, 'rent')} style={{ background: 'none', border: 'none', padding: 0, textAlign: 'left', cursor: 'pointer', color: '#3498db', display: 'flex', alignItems: 'center', gap: '4px', textDecoration: 'underline' }}>
                           📄 View / Download
-                        </a>
+                        </button>
                       )}
-                      {(!payment.messScreenshotUrl && !payment.rentScreenshotUrl && payment.screenshotUrl) && (
-                        <a href={`${API_URL}/payment/${payment._id}/screenshot`} target="_blank" rel="noreferrer" download="Payment_Proof.jpg" style={{ color: '#3498db', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                      {(!payment.hasMessScreenshot && !payment.hasRentScreenshot && !payment.messScreenshotUrl && !payment.rentScreenshotUrl && (payment.hasLegacyScreenshot || payment.screenshotUrl)) && (
+                        <button type="button" onClick={() => viewProtectedScreenshot(payment._id)} style={{ background: 'none', border: 'none', padding: 0, textAlign: 'left', cursor: 'pointer', color: '#3498db', display: 'flex', alignItems: 'center', gap: '4px', textDecoration: 'underline' }}>
                           📄 View / Download
-                        </a>
+                        </button>
                       )}
-                      {!payment.rentScreenshotUrl && payment.messScreenshotUrl && !payment.screenshotUrl && (
+                      {!(payment.hasRentScreenshot || payment.rentScreenshotUrl) && (payment.hasMessScreenshot || payment.messScreenshotUrl) && !(payment.hasLegacyScreenshot || payment.screenshotUrl) && (
                          <span style={{ color: '#888' }}>No rent proof</span>
                       )}
                     </div>
