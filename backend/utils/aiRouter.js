@@ -75,6 +75,7 @@ ACTION INSTRUCTIONS:
 - When asked to create a poll (e.g. "create a poll for the plumber as it comes today", "poll for electrician visit"): Always execute the createPoll tool.
 - When asked about poll responses or which rooms need repairs: Always execute the getPollResults tool.
 - When asked about room occupancy, vacant rooms, or student occupants: Always execute the getRoomOccupancy or getRoomDetails tool.
+- When asked which students are not in the hostel, absent, or on leave ("not in the hostel", "on leave", "away"): Always execute listStudents with filter="on_leave".
 Always be professional, operational, and concise.`;
   } else if (user.role === 'owner') {
     systemPrompt += `
@@ -88,6 +89,7 @@ ACTION INSTRUCTIONS:
 - When asked for payment report or revenue collection: Call getPaymentReport or getRevenueStats.
 - When asked for business summary: Call businessSummary.
 - When asked to create or review a service poll: Call createPoll or getPollResults.
+- When asked which students are not in the hostel, absent, or on leave ("not in the hostel", "on leave", "away"): Call listStudents with filter="on_leave".
 Be executive, analytical, and visionary in your tone. Provide actionable business insights.`;
   } else {
     systemPrompt += `

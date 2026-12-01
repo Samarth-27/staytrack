@@ -179,11 +179,11 @@ const toolDefinitions = [
   },
   { 
     name: "listStudents", 
-    description: "Lists students in the hostel with their assigned room numbers and contact information. Warden/Owner only.", 
+    description: "Lists students in the hostel with their assigned room numbers, presence status (in_hostel or on_leave), and contact information. Use filter='on_leave' when asked which students are not in the hostel or on leave, and filter='unallocated' for students without a room. Warden/Owner only.", 
     parameters: { 
       type: "object", 
       properties: { 
-        filter: { type: "string", enum: ["all", "allocated", "unallocated"], description: "Optional filter by room allocation" } 
+        filter: { type: "string", enum: ["all", "allocated", "unallocated", "on_leave", "in_hostel"], description: "Filter by room allocation or hostel presence status (use 'on_leave' for students not in the hostel)" } 
       } 
     } 
   },
@@ -213,8 +213,9 @@ const toolDefinitions = [
   }
 ];
 
-const executeTool = async (toolName, args, user) => {
+const executeTool = async (toolName, rawArgs, user) => {
   try {
+    const args = rawArgs && typeof rawArgs === 'object' ? rawArgs : {};
     const userRole = user.role;
     const userId = user._id;
 
@@ -822,14 +823,24 @@ const executeTool = async (toolName, args, user) => {
       case 'listStudents': {
         if (userRole !== 'warden' && userRole !== 'owner') return { error: 'You have encountered an error: Unauthorized access.' };
         const studentQuery = { role: 'student', status: { $ne: 'archived' } };
-        if (args.filter === 'allocated') studentQuery.roomNumber = { $exists: true, $ne: null };
-        if (args.filter === 'unallocated') studentQuery.roomNumber = { $in: [null, undefined] };
-        
-        const students = await User.find(studentQuery).select('name username roomNumber phone email enrollmentNumber').lean();
+        if (args.filter === 'allocated') {
+          studentQuery.roomNumber = { $exists: true, $ne: null };
+        } else if (args.filter === 'unallocated') {
+          studentQuery.$or = [{ roomNumber: null }, { roomNumber: { $exists: false } }];
+        } else if (args.filter === 'on_leave') {
+          studentQuery.presenceStatus = 'on_leave';
+        } else if (args.filter === 'in_hostel') {
+          studentQuery.presenceStatus = 'in_hostel';
+        }
+
+        const students = await User.find(studentQuery)
+          .select('name username roomNumber presenceStatus phone email enrollmentNumber')
+          .lean();
         return students.map(s => ({
           name: s.name,
           username: s.username,
           roomNumber: s.roomNumber ? `Room ${s.roomNumber}` : 'Unallocated',
+          presenceStatus: s.presenceStatus || 'in_hostel',
           phone: s.phone || 'N/A',
           email: s.email || 'N/A'
         }));
