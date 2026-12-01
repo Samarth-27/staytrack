@@ -29,8 +29,9 @@ const isProd = process.env.NODE_ENV === 'production';
 app.set('trust proxy', 1);
 app.disable('x-powered-by');
 
-// Global Mongoose protections: parameterized filter sanitization & disable debug logging in production
-mongoose.set('sanitizeFilter', true);
+// Global Mongoose protections: enforce strictQuery & disable debug logging in production
+// Note: User input NoSQL operators are sanitized by `sanitizeRequest` before reaching routes;
+// global `sanitizeFilter: true` breaks server-authored `$ne`, `$in`, `$exists`, and `$text` filters.
 mongoose.set('strictQuery', true);
 if (isProd) {
   mongoose.set('debug', false);

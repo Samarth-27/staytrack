@@ -17,7 +17,7 @@ const isProd = process.env.NODE_ENV === 'production';
 
 app.set('trust proxy', 1);
 app.disable('x-powered-by');
-mongoose.set('sanitizeFilter', true);
+mongoose.set('strictQuery', true);
 
 app.use(helmet());
 app.use(cors({
