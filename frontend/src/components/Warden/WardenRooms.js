@@ -158,7 +158,7 @@ function WardenRooms({ token }) {
                   <td><strong>Room {room.roomNumber}</strong></td>
                   <td>{cap}</td>
                   <td style={{ color: isOverCapacity ? '#f87171' : 'inherit', fontWeight: isOverCapacity ? 'bold' : 'normal' }}>
-                    {filled}/{cap} {isOverCapacity && '⚠️'}
+                    {filled}/{cap} {isOverCapacity && '(Over Capacity)'}
                   </td>
                   <td><span className={`status ${statusClass}`}>{statusLabel}</span></td>
                   <td>{room.students.map((s) => s.name).join(', ') || 'No students'}</td>

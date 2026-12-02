@@ -77,7 +77,7 @@ function OwnerStudents({ token }) {
       {/* Header */}
       <div className="section-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
         <div>
-          <h2>👥 Student Directory & Comprehensive KYC</h2>
+          <h2>Student Directory &amp; Comprehensive KYC</h2>
           <p style={{ margin: '4px 0 0 0', fontSize: '13px', color: 'var(--text-muted, #888)' }}>
             Exhaustive profiles of all students including Aadhaar, academic study status, guardians, and emergency records.
           </p>
@@ -88,7 +88,7 @@ function OwnerStudents({ token }) {
           disabled={loading}
           style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
         >
-          🔄 Refresh
+          Refresh
         </button>
       </div>
 
@@ -122,7 +122,7 @@ function OwnerStudents({ token }) {
       <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '20px' }}>
         <input 
           type="text" 
-          placeholder="🔍 Search students by name, room, college, course, Aadhaar..." 
+          placeholder="Search students by name, room, college, course, Aadhaar..." 
           value={searchTerm} 
           onChange={(e) => setSearchTerm(e.target.value)} 
           style={{
@@ -205,7 +205,7 @@ function OwnerStudents({ token }) {
                         <div>
                           <strong style={{ color: 'var(--text-main, #fff)', fontSize: '14px' }}>{student.name}</strong>
                           <div style={{ fontSize: '12px', color: 'var(--text-muted, #888)', marginTop: '2px' }}>
-                            @{student.username} {student.phone ? `• 📞 ${student.phone}` : ''}
+                            @{student.username} {student.phone ? `• ${student.phone}` : ''}
                           </div>
                         </div>
                       </td>
@@ -262,7 +262,7 @@ function OwnerStudents({ token }) {
                           color: completion >= 80 ? '#34d399' : '#fbbf24',
                           border: `1px solid ${completion >= 80 ? 'rgba(52, 211, 153, 0.3)' : 'rgba(251, 191, 36, 0.3)'}`
                         }}>
-                          {completion >= 80 ? `✓ KYC ${completion}%` : `⚠️ ${completion}%`}
+                          {completion >= 80 ? `KYC ${completion}%` : `${completion}% Pending`}
                         </span>
                       </td>
 
@@ -272,7 +272,7 @@ function OwnerStudents({ token }) {
                           fontWeight: '500',
                           color: student.presenceStatus === 'on_leave' ? 'var(--warning, #fbbf24)' : 'var(--success, #34d399)'
                         }}>
-                          {student.presenceStatus === 'on_leave' ? '🔴 On Leave' : '🟢 In Hostel'}
+                          {student.presenceStatus === 'on_leave' ? 'On Leave' : 'In Hostel'}
                         </span>
                       </td>
 
@@ -290,7 +290,7 @@ function OwnerStudents({ token }) {
                             borderRadius: '6px'
                           }}
                         >
-                          📋 View Full Dossier
+                          View Full Dossier
                         </button>
                       </td>
                     </tr>

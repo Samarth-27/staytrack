@@ -6,56 +6,40 @@ const servicePresets = [
   {
     category: 'plumber',
     label: 'Plumber Visit',
-    icon: '🔧',
     title: 'Plumber Visiting Campus Tomorrow',
     desc: 'The plumber will be available for room repairs. Vote Yes if your bathroom, tap, or shower needs fixing.'
   },
   {
     category: 'electrician',
     label: 'Electrician Visit',
-    icon: '⚡',
     title: 'Electrician Maintenance Schedule',
     desc: 'Electrician is coming to inspect lights, fans, switchboards, and wiring. Please report any electrical issues.'
   },
   {
     category: 'carpenter',
     label: 'Carpenter Visit',
-    icon: '🪚',
     title: 'Carpenter Visit for Furniture Repairs',
     desc: 'Carpenter will be inspecting beds, study tables, cupboards, door latches, and window panes.'
   },
   {
     category: 'ac_repair',
     label: 'AC Repair & Service',
-    icon: '❄️',
     title: 'AC Servicing & Filter Cleaning',
     desc: 'AC technician visiting for cooling check, gas refill, and filter cleaning. Let us know if your room AC has issues.'
   },
   {
     category: 'payment_reminder',
     label: 'Payment Deadline',
-    icon: '💳',
     title: 'Monthly Rent & Mess Fee Notice',
     desc: 'Reminder: Monthly hostel fees are due by the 5th. Have you completed your online payment or physical cash submission?'
   },
   {
     category: 'cleaning',
     label: 'Deep Cleaning / Pest Control',
-    icon: '🧹',
     title: 'Room Deep Cleaning & Pest Control',
     desc: 'Sanitization and pest control scheduled. Vote Yes if you want your room treated during this cycle.'
   }
 ];
-
-const categoryIcons = {
-  plumber: '🔧',
-  electrician: '⚡',
-  carpenter: '🪚',
-  ac_repair: '❄️',
-  cleaning: '🧹',
-  payment_reminder: '💳',
-  general: '📢'
-};
 
 function WardenPolls({ token }) {
   const [polls, setPolls] = useState([]);
@@ -168,8 +152,8 @@ function WardenPolls({ token }) {
       {/* Top Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', flexWrap: 'wrap', gap: '16px' }}>
         <div>
-          <h2 style={{ margin: '0 0 6px 0', fontSize: '22px', fontWeight: '600', color: 'var(--text-main, #ededed)', letterSpacing: '-0.3px', display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <span>🛠️</span> Service Polls & Maintenance Dispatch
+          <h2 style={{ margin: '0 0 6px 0', fontSize: '22px', fontWeight: '600', color: 'var(--text-main, #ededed)', letterSpacing: '-0.3px' }}>
+            Service Polls &amp; Maintenance Dispatch
           </h2>
           <p style={{ margin: 0, color: 'var(--text-muted, #a1a1aa)', fontSize: '14px' }}>
             Poll students before plumber, electrician, carpenter, or AC technicians visit to collect the exact list of rooms needing repair.
@@ -190,26 +174,26 @@ function WardenPolls({ token }) {
             boxShadow: '0 2px 10px rgba(255,255,255,0.08)'
           }}
         >
-          <span>＋</span> Create Service Poll
+          + Create Service Poll
         </button>
       </div>
 
       {/* KPI Overview Metrics */}
       <div className="summary-cards" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '24px' }}>
         <div className="card" style={{ background: 'var(--bg-surface, #0a0a0a)', border: '1px solid var(--border-dim, #262626)', borderRadius: '10px', padding: '18px' }}>
-          <h4 style={{ margin: '0 0 6px 0', fontSize: '13px', color: 'var(--text-muted, #a1a1aa)', fontWeight: '500' }}>📢 Total Polls</h4>
+          <h4 style={{ margin: '0 0 6px 0', fontSize: '13px', color: 'var(--text-muted, #a1a1aa)', fontWeight: '500' }}>Total Polls</h4>
           <p className="amount" style={{ margin: 0, fontSize: '26px', fontWeight: '700', color: 'var(--text-main, #ededed)' }}>{totalPolls}</p>
-          <span style={{ fontSize: '12px', color: 'var(--text-muted, #a1a1aa)' }}>Maintenance & dispatch logs</span>
+          <span style={{ fontSize: '12px', color: 'var(--text-muted, #a1a1aa)' }}>Maintenance &amp; dispatch logs</span>
         </div>
 
         <div className="card" style={{ background: 'var(--bg-surface, #0a0a0a)', border: '1px solid rgba(52, 211, 153, 0.3)', borderRadius: '10px', padding: '18px' }}>
-          <h4 style={{ margin: '0 0 6px 0', fontSize: '13px', color: 'var(--text-muted, #a1a1aa)', fontWeight: '500' }}>⚡ Active Dispatches</h4>
+          <h4 style={{ margin: '0 0 6px 0', fontSize: '13px', color: 'var(--text-muted, #a1a1aa)', fontWeight: '500' }}>Active Dispatches</h4>
           <p className="amount" style={{ margin: 0, fontSize: '26px', fontWeight: '700', color: '#34d399' }}>{activePollsCount}</p>
           <span style={{ fontSize: '12px', color: 'var(--text-muted, #a1a1aa)' }}>Open for student voting</span>
         </div>
 
         <div className="card" style={{ background: 'var(--bg-surface, #0a0a0a)', border: '1px solid rgba(96, 165, 250, 0.3)', borderRadius: '10px', padding: '18px' }}>
-          <h4 style={{ margin: '0 0 6px 0', fontSize: '13px', color: 'var(--text-muted, #a1a1aa)', fontWeight: '500' }}>🔧 Rooms Requesting Repair</h4>
+          <h4 style={{ margin: '0 0 6px 0', fontSize: '13px', color: 'var(--text-muted, #a1a1aa)', fontWeight: '500' }}>Rooms Requesting Repair</h4>
           <p className="amount" style={{ margin: 0, fontSize: '26px', fontWeight: '700', color: '#60a5fa' }}>{totalRoomsNeedingRepair}</p>
           <span style={{ fontSize: '12px', color: 'var(--text-muted, #a1a1aa)' }}>Requiring technician attention</span>
         </div>
@@ -277,7 +261,7 @@ function WardenPolls({ token }) {
             {/* Quick 1-Click Presets */}
             <div style={{ marginBottom: '20px' }}>
               <label style={{ display: 'block', fontSize: '12px', fontWeight: '600', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '10px', color: 'var(--text-muted, #a1a1aa)' }}>
-                ⚡ Quick Presets (Click to autofill):
+                Quick Presets (Click to autofill):
               </label>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
                 {servicePresets.map(preset => {
@@ -302,7 +286,7 @@ function WardenPolls({ token }) {
                         transition: 'all 0.2s ease'
                       }}
                     >
-                      <span>{preset.icon}</span> {preset.label}
+                      {preset.label}
                     </button>
                   );
                 })}
@@ -352,13 +336,13 @@ function WardenPolls({ token }) {
                       boxSizing: 'border-box' 
                     }}
                   >
-                    <option value="plumber">🔧 Plumber</option>
-                    <option value="electrician">⚡ Electrician</option>
-                    <option value="carpenter">🪚 Carpenter</option>
-                    <option value="ac_repair">❄️ AC Technician</option>
-                    <option value="cleaning">🧹 Cleaning / Pest Control</option>
-                    <option value="payment_reminder">💳 Payment Deadline</option>
-                    <option value="general">📢 General Announcement</option>
+                    <option value="plumber">Plumber</option>
+                    <option value="electrician">Electrician</option>
+                    <option value="carpenter">Carpenter</option>
+                    <option value="ac_repair">AC Technician</option>
+                    <option value="cleaning">Cleaning / Pest Control</option>
+                    <option value="payment_reminder">Payment Deadline</option>
+                    <option value="general">General Announcement</option>
                   </select>
                 </div>
 
@@ -440,7 +424,6 @@ function WardenPolls({ token }) {
           {polls.map(poll => {
             const isActive = poll.status === 'active';
             const yesCount = poll.roomsNeedingService?.length || 0;
-            const icon = categoryIcons[poll.category] || '📢';
 
             return (
               <div 
@@ -485,7 +468,7 @@ function WardenPolls({ token }) {
                         alignItems: 'center',
                         gap: '4px'
                       }}>
-                        <span>{icon}</span> {poll.category}
+                        {poll.category}
                       </span>
 
                       <span style={{ fontSize: '13px', color: 'var(--text-muted, #a1a1aa)' }}>
@@ -616,7 +599,7 @@ function WardenPolls({ token }) {
                         if (selectedPollForRooms?._id !== poll._id) e.currentTarget.style.background = '#2563eb';
                       }}
                     >
-                      <span>📋</span> {selectedPollForRooms?._id === poll._id ? 'Hide Room List' : `View ${yesCount} Rooms to Visit`}
+                      {selectedPollForRooms?._id === poll._id ? 'Hide Room List' : `View ${yesCount} Rooms to Visit`}
                     </button>
                   </div>
                 </div>
@@ -632,7 +615,7 @@ function WardenPolls({ token }) {
                   }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '10px' }}>
                       <h4 style={{ margin: 0, color: 'var(--text-main, #ededed)', fontSize: '15px', fontWeight: '600' }}>
-                        📋 Rooms Needing Inspection for "{poll.title}"
+                        Rooms Needing Inspection for &ldquo;{poll.title}&rdquo;
                       </h4>
                       <button
                         onClick={() => copyRoomList(poll.roomsNeedingService, poll.title)}
@@ -653,7 +636,7 @@ function WardenPolls({ token }) {
                         onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(52, 211, 153, 0.25)'; }}
                         onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(52, 211, 153, 0.15)'; }}
                       >
-                        <span>📄</span> Copy Room List for Technician
+                        Copy Room List for Technician
                       </button>
                     </div>
 

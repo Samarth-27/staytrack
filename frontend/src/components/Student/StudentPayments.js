@@ -260,7 +260,7 @@ function StudentPayments({ token, user }) {
               disabled={downloadingId === latestPaid._id}
               title={`Download official fee receipt for ${formatMonthName(latestPaid.month)}`}
             >
-              📄 {downloadingId === latestPaid._id ? 'Generating...' : `Latest (${formatMonthName(latestPaid.month)})`}
+              {downloadingId === latestPaid._id ? 'Generating...' : `Latest (${formatMonthName(latestPaid.month)})`}
             </button>
           </div>
         )}
@@ -278,13 +278,13 @@ function StudentPayments({ token, user }) {
 
       <div style={{ margin: '20px 0' }}>
         <button type="button" className="btn-primary" onClick={() => setShowForm(!showForm)}>
-          {showForm ? '✕ Cancel Payment' : '➕ Make New Payment'}
+          {showForm ? 'Cancel Payment' : '+ Make New Payment'}
         </button>
       </div>
 
       {showWarning && (
         <div style={{ background: '#fff3cd', color: '#856404', padding: '15px', borderRadius: '8px', marginBottom: '20px', border: '1px solid #ffeeba' }}>
-          <strong>⚠️ Warning:</strong> Please submit your current month&apos;s fee by the 8th. A ₹100 penalty will be applied starting from the 9th.
+          <strong>Notice:</strong> Please submit your current month&apos;s fee by the 8th. A ₹100 penalty will be applied starting from the 9th.
         </div>
       )}
 
@@ -484,11 +484,11 @@ function StudentPayments({ token, user }) {
                     <td>
                       <span className={`status ${payment.status}`}>
                         {payment.status === 'paid'
-                          ? '✓ Paid'
+                          ? 'Paid'
                           : payment.status === 'pending_verification'
-                            ? '🔍 Under Review'
+                            ? 'Under Review'
                             : isHalfPaid
-                              ? '◐ Half Paid'
+                              ? 'Half Paid'
                               : 'Pending'}
                       </span>
                     </td>
@@ -518,7 +518,7 @@ function StudentPayments({ token, user }) {
                             disabled={downloadingId === payment._id}
                             title="Download Official PDF Fee Receipt"
                           >
-                            {downloadingId === payment._id ? '⏳ Preparing...' : '📄 Receipt (PDF)'}
+                            {downloadingId === payment._id ? 'Preparing...' : 'Receipt (PDF)'}
                           </button>
                         </div>
                       ) : payment.status === 'pending_verification' ? (

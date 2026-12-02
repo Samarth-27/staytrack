@@ -29,11 +29,11 @@ function WardenDashboard({ user, token, onLogout }) {
           </span>
         </button>
         <button className={activeTab === 'polls' ? 'active' : ''} onClick={() => setActiveTab('polls')}>
-          🛠️ Service Polls
+          Service Polls
         </button>
         <button className={activeTab === 'students' ? 'active' : ''} onClick={() => setActiveTab('students')}>Students</button>
         <button className={activeTab === 'security' ? 'active' : ''} onClick={() => setActiveTab('security')}>
-          💰 Security Deposits
+          Security Deposits
         </button>
         <button className={activeTab === 'rooms' ? 'active' : ''} onClick={() => setActiveTab('rooms')}>Rooms</button>
         <button className={activeTab === 'complaints' ? 'active' : ''} onClick={() => setActiveTab('complaints')}>Complaints</button>

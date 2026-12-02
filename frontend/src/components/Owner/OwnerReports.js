@@ -67,7 +67,7 @@ function OwnerReports({ token }) {
       
       <div className="tabs report-tabs" style={{ marginBottom: '20px' }}>
         <button className={activeReport === 'revenue' ? 'active' : ''} onClick={() => setActiveReport('revenue')}>Revenue</button>
-        <button className={activeReport === 'payments' ? 'active' : ''} onClick={() => setActiveReport('payments')}>💳 Payments</button>
+        <button className={activeReport === 'payments' ? 'active' : ''} onClick={() => setActiveReport('payments')}>Payments</button>
         <button className={activeReport === 'students' ? 'active' : ''} onClick={() => setActiveReport('students')}>Students</button>
         <button className={activeReport === 'complaints' ? 'active' : ''} onClick={() => setActiveReport('complaints')}>Complaints</button>
       </div>

@@ -62,7 +62,6 @@ function WardenAIOverview({ token }) {
             </head>
             <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; display: flex; align-items: center; justify-content: center; height: 85vh; margin: 0; background: #0f172a; color: #f8fafc;">
               <div style="text-align: center; max-width: 480px; padding: 24px;">
-                <div style="font-size: 36px; margin-bottom: 12px; animation: pulse 1.5s infinite;">🤖</div>
                 <h2 style="margin: 0 0 10px 0; font-size: 22px; color: #38bdf8;">Generating StayTrack AI Report</h2>
                 <p style="margin: 0; font-size: 14px; color: #94a3b8; line-height: 1.5;">Analyzing real-time hostel occupancy, active complaints, and predictive maintenance schedules...</p>
               </div>

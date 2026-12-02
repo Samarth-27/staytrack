@@ -2,16 +2,6 @@ import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { API_BASE_URL } from '../../api/config';
 
-const categoryIcons = {
-  plumber: '🔧',
-  electrician: '⚡',
-  carpenter: '🪚',
-  ac_repair: '❄️',
-  cleaning: '🧹',
-  payment_reminder: '💳',
-  general: '📢'
-};
-
 const categoryLabels = {
   plumber: 'Plumber Visit',
   electrician: 'Electrician Visit',
@@ -84,8 +74,8 @@ function StudentPolls({ token }) {
     <div className="student-polls-container" style={{ padding: '8px 0' }}>
       {/* Header */}
       <div style={{ marginBottom: '24px' }}>
-        <h2 style={{ margin: '0 0 6px 0', fontSize: '22px', fontWeight: '600', color: 'var(--text-main, #ededed)', letterSpacing: '-0.3px', display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <span>🗳️</span> Service Visits & Maintenance Polls
+        <h2 style={{ margin: '0 0 6px 0', fontSize: '22px', fontWeight: '600', color: 'var(--text-main, #ededed)', letterSpacing: '-0.3px' }}>
+          Service Visits &amp; Maintenance Polls
         </h2>
         <p style={{ margin: 0, color: 'var(--text-muted, #a1a1aa)', fontSize: '14px' }}>
           Respond to active service announcements (plumber, electrician, AC repair) so the warden can dispatch technicians to your room.
@@ -119,7 +109,7 @@ function StudentPolls({ token }) {
 
       {polls.length === 0 ? (
         <div className="card" style={{ padding: '40px', textAlign: 'center', background: 'var(--bg-surface, #0a0a0a)', border: '1px solid var(--border-dim, #262626)', borderRadius: '10px' }}>
-          <p style={{ fontSize: '16px', margin: 0, color: 'var(--text-main, #ededed)', fontWeight: '500' }}>🎉 No active service polls right now.</p>
+          <p style={{ fontSize: '16px', margin: 0, color: 'var(--text-main, #ededed)', fontWeight: '500' }}>No active service polls right now.</p>
           <p style={{ fontSize: '13px', margin: '8px 0 0 0', color: 'var(--text-muted, #a1a1aa)' }}>When a technician or warden announces an upcoming visit, you will be able to vote here.</p>
         </div>
       ) : (
@@ -127,7 +117,6 @@ function StudentPolls({ token }) {
           {polls.map(poll => {
             const isVoted = poll.hasResponded;
             const myChoice = poll.myResponse?.selectedOption;
-            const icon = categoryIcons[poll.category] || '📢';
             const badgeLabel = categoryLabels[poll.category] || 'Announcement';
 
             return (
@@ -159,7 +148,7 @@ function StudentPolls({ token }) {
                       alignItems: 'center',
                       gap: '4px'
                     }}>
-                      <span>{icon}</span> {badgeLabel}
+                      {badgeLabel}
                     </span>
 
                     <h3 style={{ margin: '12px 0 8px 0', color: 'var(--text-main, #ededed)', fontSize: '18px', fontWeight: '600', letterSpacing: '-0.3px' }}>
@@ -185,7 +174,6 @@ function StudentPolls({ token }) {
                       alignItems: 'center',
                       gap: '6px'
                     }}>
-                      <span>🗓️</span>
                       <span>
                         <strong style={{ color: '#bfdbfe' }}>Scheduled: </strong> 
                         {new Date(poll.scheduledDate).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}

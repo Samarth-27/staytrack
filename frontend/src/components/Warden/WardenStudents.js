@@ -209,30 +209,30 @@ function WardenStudents({ token }) {
             <p className="amount">{activeStudents.length}</p>
           </div>
           <div className="card" style={{ background: 'var(--bg-hover)', borderColor: 'var(--success)' }}>
-            <h4>🍔 Students in Mess</h4>
+            <h4>Students in Mess</h4>
             <p className="amount" style={{ color: 'var(--success)' }}>{inMessCount}</p>
             <p style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Currently marked as "In Hostel"</p>
           </div>
           <div className="card" style={{ borderColor: 'var(--warning)' }}>
-            <h4>🔴 Students on Leave</h4>
+            <h4>Students on Leave</h4>
             <p className="amount" style={{ color: 'var(--warning)' }}>{activeStudents.length - inMessCount}</p>
           </div>
         </div>
       )}
 
       <div className="section-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <h2>Student Management & KYC</h2>
+        <h2>Student Management &amp; KYC</h2>
         <div style={{ display: 'flex', gap: '10px' }}>
           <button className="btn-secondary" onClick={() => setShowArchived(!showArchived)}>
-            {showArchived ? '👁️ Show Active' : '📦 Show Archived'}
+            {showArchived ? 'Show Active' : 'Show Archived'}
           </button>
           {!showArchived && (
             <>
               <button className="btn-warning" onClick={handleBulkReset} disabled={selectedStudents.length === 0}>
-                🔄 Reset Passwords ({selectedStudents.length})
+                Reset Passwords ({selectedStudents.length})
               </button>
               <button className="btn-primary" onClick={() => setShowForm(!showForm)}>
-                {showForm ? '✕ Cancel' : '➕ Add New Student'}
+                {showForm ? 'Cancel' : '+ Add New Student'}
               </button>
             </>
           )}
@@ -243,7 +243,7 @@ function WardenStudents({ token }) {
       <div style={{ display: 'flex', gap: '12px', alignItems: 'center', margin: '16px 0' }}>
         <input 
           type="text" 
-          placeholder="🔍 Search students by name, room, college, study status, aadhaar..." 
+          placeholder="Search students by name, room, college, study status, aadhaar..." 
           value={searchTerm} 
           onChange={(e) => setSearchTerm(e.target.value)} 
           style={{
@@ -338,7 +338,7 @@ function WardenStudents({ token }) {
                     {editingStudentId === student._id ? (
                       <div style={{display:'flex', gap:'5px', alignItems:'center'}}>
                         <input type="text" value={editName} onChange={(e) => setEditName(e.target.value)} style={{padding:'4px', width:'120px'}} />
-                        <button className="btn-small success" onClick={() => handleSaveName(student._id)} title="Save Name">💾</button>
+                        <button className="btn-small success" onClick={() => handleSaveName(student._id)} title="Save Name">Save</button>
                         <button className="btn-small danger" onClick={handleCancelEdit} title="Cancel">✕</button>
                       </div>
                     ) : (
@@ -346,11 +346,11 @@ function WardenStudents({ token }) {
                         <div style={{display:'flex', gap:'6px', alignItems:'center'}}>
                           <strong style={{ color: 'var(--text-main, #fff)', fontSize: '14px' }}>{student.name}</strong>
                           {student.status !== 'archived' && (
-                            <button style={{background:'none', border:'none', cursor:'pointer', fontSize:'13px'}} onClick={() => handleEditClick(student)} title="Edit Name">✏️</button>
+                            <button style={{background:'none', border:'none', cursor:'pointer', fontSize:'11px', color: '#60a5fa'}} onClick={() => handleEditClick(student)} title="Edit Name">Edit</button>
                           )}
                         </div>
                         <div style={{ fontSize: '12px', color: 'var(--text-muted, #888)', marginTop: '2px' }}>
-                          @{student.username} {student.phone ? `• 📞 ${student.phone}` : ''}
+                          @{student.username} {student.phone ? `• ${student.phone}` : ''}
                         </div>
                       </div>
                     )}
@@ -388,7 +388,7 @@ function WardenStudents({ token }) {
                       color: completion >= 80 ? '#34d399' : '#fbbf24',
                       border: `1px solid ${completion >= 80 ? 'rgba(52, 211, 153, 0.3)' : 'rgba(251, 191, 36, 0.3)'}`
                     }}>
-                      {completion >= 80 ? `✓ KYC ${completion}%` : `⚠️ ${completion}%`}
+                      {completion >= 80 ? `KYC ${completion}%` : `${completion}% Pending`}
                     </span>
                   </td>
                   <td>
@@ -397,7 +397,7 @@ function WardenStudents({ token }) {
                       fontWeight: '500',
                       color: student.presenceStatus === 'on_leave' ? 'var(--warning, #fbbf24)' : 'var(--success, #34d399)'
                     }}>
-                      {student.presenceStatus === 'on_leave' ? '🔴 On Leave' : '🟢 In Hostel'}
+                      {student.presenceStatus === 'on_leave' ? 'On Leave' : 'In Hostel'}
                     </span>
                   </td>
                   <td>
@@ -414,7 +414,7 @@ function WardenStudents({ token }) {
                         }}
                         title="View Full Profile Dossier"
                       >
-                        📋 Dossier
+                        Dossier
                       </button>
 
                       {student.status === 'active' ? (
@@ -425,16 +425,16 @@ function WardenStudents({ token }) {
                             style={{ whiteSpace: 'nowrap' }}
                             title="Vacate room & pass to Security Deposit Exchange"
                           >
-                            🚪 Checkout Room
+                            Checkout Room
                           </button>
                           <button className="btn-small" onClick={() => handleResetPassword(student._id)}>Reset</button>
                         </>
                       ) : student.status === 'pending_security_refund' ? (
                         <span style={{ fontSize: '11px', color: '#fbbf24', fontWeight: '600', padding: '3px 6px', background: 'rgba(251, 191, 36, 0.1)', borderRadius: '4px', whiteSpace: 'nowrap' }}>
-                          ⏳ In Security Clearance
+                          In Security Clearance
                         </span>
                       ) : (
-                        <button className="btn-small btn-success" onClick={() => handleReactivate(student._id)}>✓ Reactivate</button>
+                        <button className="btn-small btn-success" onClick={() => handleReactivate(student._id)}>Reactivate</button>
                       )}
                     </div>
                   </td>
@@ -488,7 +488,7 @@ function WardenStudents({ token }) {
             boxShadow: '0 10px 25px rgba(0,0,0,0.5)'
           }}>
             <h3 style={{ margin: '0 0 10px 0', color: 'var(--text-main, #fff)', fontSize: '17px' }}>
-              🚪 Vacate Room & Initiate Deposit Exchange
+              Vacate Room &amp; Initiate Deposit Exchange
             </h3>
             <p style={{ fontSize: '13px', color: 'var(--text-muted, #aaa)', marginBottom: '16px', lineHeight: '1.5' }}>
               Checking out <strong>{checkoutModal.student.name}</strong> will remove them from <strong>{checkoutModal.student.roomNumber ? `Room ${checkoutModal.student.roomNumber}` : 'Room Unassigned'}</strong> immediately, free the room, and transfer them to the <strong>Security Deposit Exchange</strong> list awaiting refund settlement.

@@ -40,19 +40,19 @@ function OwnerDashboard({ user, token, onLogout }) {
           className={activeTab === 'students' ? 'active' : ''} 
           onClick={() => setActiveTab('students')}
         >
-          👥 Students & KYC
+          Students &amp; KYC
         </button>
         <button 
           className={activeTab === 'security' ? 'active' : ''} 
           onClick={() => setActiveTab('security')}
         >
-          💰 Security Deposits
+          Security Deposits
         </button>
         <button 
           className={activeTab === 'polls' ? 'active' : ''} 
           onClick={() => setActiveTab('polls')}
         >
-          🛠️ Service Polls
+          Service Polls
         </button>
         <button 
           className={activeTab === 'complaints' ? 'active' : ''} 

@@ -228,7 +228,7 @@ function StudentProfile({ token }) {
     return cleaned;
   };
 
-  if (loading) return <div className="loading" style={{ padding: '40px', textAlign: 'center' }}>📋 Loading comprehensive profile...</div>;
+  if (loading) return <div className="loading" style={{ padding: '40px', textAlign: 'center' }}>Loading comprehensive profile...</div>;
   if (!profile) return <div className="error" style={{ padding: '40px', textAlign: 'center' }}>Failed to load profile. Please refresh.</div>;
 
   const { student, room } = profile;
@@ -295,7 +295,7 @@ function StudentProfile({ token }) {
                   color: student.presenceStatus === 'on_leave' ? 'var(--warning, #fbbf24)' : 'var(--success, #34d399)',
                   fontWeight: '600'
                 }}>
-                  {student.presenceStatus === 'on_leave' ? '🔴 On Leave' : '🟢 In Hostel'}
+                  {student.presenceStatus === 'on_leave' ? 'On Leave' : 'In Hostel'}
                 </span>
               </div>
             </div>
@@ -315,7 +315,7 @@ function StudentProfile({ token }) {
                 cursor: 'pointer'
               }}
             >
-              <span>✏️</span> Edit / Complete Profile
+              Edit / Complete Profile
             </button>
           </div>
         </div>
@@ -351,7 +351,7 @@ function StudentProfile({ token }) {
 
           {completion < 80 && (
             <p style={{ margin: '8px 0 0 0', fontSize: '12px', color: '#fbbf24' }}>
-              ⚠️ Please fill in all required fields (Aadhaar, Study Status, College, Guardian Phone, Address) so the Warden and Owner have complete official records.
+              Please fill in all required fields (Aadhaar, Study Status, College, Guardian Phone, Address) so the Warden and Owner have complete official records.
             </p>
           )}
         </div>
@@ -368,8 +368,8 @@ function StudentProfile({ token }) {
           padding: '20px'
         }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-            <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '600', color: 'var(--text-main, #fff)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span>🎓</span> Academic & Study Status
+            <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '600', color: 'var(--text-main, #fff)' }}>
+              Academic &amp; Study Status
             </h3>
             {student.studyStatus && (
               <span style={{
@@ -419,8 +419,8 @@ function StudentProfile({ token }) {
           borderRadius: '10px',
           padding: '20px'
         }}>
-          <h3 style={{ margin: '0 0 16px 0', fontSize: '16px', fontWeight: '600', color: 'var(--text-main, #fff)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span>🪪</span> Identity & KYC
+          <h3 style={{ margin: '0 0 16px 0', fontSize: '16px', fontWeight: '600', color: 'var(--text-main, #fff)' }}>
+            Identity &amp; KYC
           </h3>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', fontSize: '13px' }}>
             <div>
@@ -451,7 +451,7 @@ function StudentProfile({ token }) {
             <div>
               <span style={{ color: 'var(--text-muted, #888)', display: 'block', fontSize: '11px' }}>Blood Group</span>
               <span style={{ color: student.bloodGroup ? '#f87171' : 'var(--text-muted, #888)', fontWeight: '600' }}>
-                {student.bloodGroup ? `🩸 ${student.bloodGroup}` : 'Not Provided'}
+                {student.bloodGroup || 'Not Provided'}
               </span>
             </div>
             <div>
@@ -472,8 +472,8 @@ function StudentProfile({ token }) {
           borderRadius: '10px',
           padding: '20px'
         }}>
-          <h3 style={{ margin: '0 0 16px 0', fontSize: '16px', fontWeight: '600', color: 'var(--text-main, #fff)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span>👨‍👩‍👧</span> Parents & Guardian
+          <h3 style={{ margin: '0 0 16px 0', fontSize: '16px', fontWeight: '600', color: 'var(--text-main, #fff)' }}>
+            Parents &amp; Guardian
           </h3>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', fontSize: '13px' }}>
             <div>
@@ -510,14 +510,14 @@ function StudentProfile({ token }) {
           borderRadius: '10px',
           padding: '20px'
         }}>
-          <h3 style={{ margin: '0 0 16px 0', fontSize: '16px', fontWeight: '600', color: 'var(--text-main, #fff)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span>🚨</span> Emergency & Living Preferences
+          <h3 style={{ margin: '0 0 16px 0', fontSize: '16px', fontWeight: '600', color: 'var(--text-main, #fff)' }}>
+            Emergency &amp; Living Preferences
           </h3>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', fontSize: '13px' }}>
             <div style={{ background: 'rgba(239, 68, 68, 0.1)', padding: '10px', borderRadius: '6px', border: '1px solid rgba(239, 68, 68, 0.2)' }}>
               <span style={{ color: '#f87171', display: 'block', fontSize: '11px', fontWeight: '600' }}>Emergency Contact</span>
               <span style={{ color: 'var(--text-main, #fff)', fontWeight: '600' }}>
-                {student.emergencyContactName ? `${student.emergencyContactName} (${student.emergencyContactRelation || 'Emergency'}) - ${student.emergencyContactPhone}` : '⚠️ Not Set'}
+                {student.emergencyContactName ? `${student.emergencyContactName} (${student.emergencyContactRelation || 'Emergency'}) - ${student.emergencyContactPhone}` : 'Not Set'}
               </span>
             </div>
             <div>
@@ -554,7 +554,7 @@ function StudentProfile({ token }) {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
           <div>
             <h3 style={{ margin: '0 0 6px 0', fontSize: '16px', fontWeight: '600', color: 'var(--text-main, #fff)' }}>
-              🛏️ Room & Hostel Presence
+              Room &amp; Hostel Presence
             </h3>
             <p style={{ margin: 0, fontSize: '13px', color: 'var(--text-muted, #888)' }}>
               Keep the warden informed about whether you are present at the hostel mess or currently at home.
@@ -594,7 +594,7 @@ function StudentProfile({ token }) {
               color: '#000'
             }}
           >
-            {student.presenceStatus === 'on_leave' ? '🔴 On Leave (At Home)' : '🟢 In Hostel'}
+            {student.presenceStatus === 'on_leave' ? 'On Leave (At Home)' : 'In Hostel'}
           </button>
         </div>
       </div>
@@ -609,8 +609,8 @@ function StudentProfile({ token }) {
       }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
           <div>
-            <h3 style={{ margin: '0 0 6px 0', fontSize: '16px', fontWeight: '600', color: 'var(--text-main, #fff)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span>💰</span> Security Deposit & Hostel Exit Clearance
+            <h3 style={{ margin: '0 0 6px 0', fontSize: '16px', fontWeight: '600', color: 'var(--text-main, #fff)' }}>
+              Security Deposit &amp; Hostel Exit Clearance
             </h3>
             <p style={{ margin: 0, fontSize: '13px', color: 'var(--text-muted, #888)' }}>
               Standard security deposit is ₹5,000. When you vacate the hostel, your room is released and your refund is processed back to you by the Warden.
@@ -619,7 +619,6 @@ function StudentProfile({ token }) {
             {depositStatus ? (
               <div style={{ marginTop: '12px', padding: '12px 16px', borderRadius: '8px', background: depositStatus.refundStatus === 'refunded' ? 'rgba(52, 211, 153, 0.15)' : 'rgba(251, 191, 36, 0.15)', border: `1px solid ${depositStatus.refundStatus === 'refunded' ? 'rgba(52, 211, 153, 0.4)' : 'rgba(251, 191, 36, 0.4)'}` }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <span style={{ fontSize: '20px' }}>{depositStatus.refundStatus === 'refunded' ? '✅' : '⏳'}</span>
                   <div>
                     <strong style={{ color: depositStatus.refundStatus === 'refunded' ? '#34d399' : '#fbbf24', fontSize: '14px' }}>
                       {depositStatus.refundStatus === 'refunded' 
@@ -640,7 +639,7 @@ function StudentProfile({ token }) {
             ) : (
               <div style={{ display: 'flex', gap: '20px', marginTop: '10px', fontSize: '13px' }}>
                 <span><strong>Security Deposit Paid:</strong> ₹5,000</span>
-                <span><strong>Status:</strong> <span style={{ color: '#34d399' }}>✓ Active in Safe Custody</span></span>
+                <span><strong>Status:</strong> <span style={{ color: '#34d399' }}>Active in Safe Custody</span></span>
               </div>
             )}
           </div>
@@ -659,7 +658,7 @@ function StudentProfile({ token }) {
                 fontWeight: '600'
               }}
             >
-              🚪 Request Hostel Exit & Claim Deposit
+              Request Hostel Exit &amp; Claim Deposit
             </button>
           )}
         </div>
@@ -707,7 +706,7 @@ function StudentProfile({ token }) {
             }}>
               <div>
                 <h2 style={{ margin: 0, fontSize: '18px', fontWeight: '600', color: 'var(--text-main, #fff)' }}>
-                  ✏️ Edit Profile & KYC Details
+                  Edit Profile &amp; KYC Details
                 </h2>
                 <p style={{ margin: '2px 0 0 0', fontSize: '12px', color: 'var(--text-muted, #888)' }}>
                   All information is securely shared with the Hostel Warden and Owner.
@@ -728,7 +727,7 @@ function StudentProfile({ token }) {
                 {/* Section: Academic Status */}
                 <div>
                   <h4 style={{ margin: '0 0 12px 0', fontSize: '14px', fontWeight: '600', color: '#60a5fa', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                    🎓 1. Academic & Study Status
+                    1. Academic &amp; Study Status
                   </h4>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px' }}>
                     <div className="form-group">
@@ -781,7 +780,7 @@ function StudentProfile({ token }) {
                 {/* Section: Identity & Aadhaar KYC */}
                 <div style={{ paddingTop: '16px', borderTop: '1px solid var(--border-dim, #262626)' }}>
                   <h4 style={{ margin: '0 0 12px 0', fontSize: '14px', fontWeight: '600', color: '#34d399', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                    🪪 2. Identity & Aadhaar KYC
+                    2. Identity &amp; Aadhaar KYC
                   </h4>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px' }}>
                     <div className="form-group">
@@ -843,7 +842,7 @@ function StudentProfile({ token }) {
                 {/* Section: Parents & Emergency Contacts */}
                 <div style={{ paddingTop: '16px', borderTop: '1px solid var(--border-dim, #262626)' }}>
                   <h4 style={{ margin: '0 0 12px 0', fontSize: '14px', fontWeight: '600', color: '#fbbf24', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                    👨‍👩‍👧 3. Parents, Guardian & Emergency Contacts
+                    3. Parents, Guardian &amp; Emergency Contacts
                   </h4>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px' }}>
                     <div className="form-group">
@@ -877,7 +876,7 @@ function StudentProfile({ token }) {
                     </div>
 
                     <div className="form-group" style={{ gridColumn: 'span 2' }}>
-                      <label style={{ fontSize: '12px', color: '#f87171', display: 'block', marginBottom: '4px', fontWeight: '600' }}>🚨 Emergency Contact Person & Phone *</label>
+                      <label style={{ fontSize: '12px', color: '#f87171', display: 'block', marginBottom: '4px', fontWeight: '600' }}>Emergency Contact Person &amp; Phone *</label>
                       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px' }}>
                         <input type="text" name="emergencyContactName" value={formData.emergencyContactName} onChange={handleInputChange} placeholder="Contact Name" style={{ padding: '8px', borderRadius: '6px', background: 'var(--bg-hover, #222)', border: '1px solid var(--border-dim, #333)', color: '#fff' }} required />
                         <input type="text" name="emergencyContactRelation" value={formData.emergencyContactRelation} onChange={handleInputChange} placeholder="Relation (e.g. Brother)" style={{ padding: '8px', borderRadius: '6px', background: 'var(--bg-hover, #222)', border: '1px solid var(--border-dim, #333)', color: '#fff' }} />
@@ -890,7 +889,7 @@ function StudentProfile({ token }) {
                 {/* Section: Address & Preferences */}
                 <div style={{ paddingTop: '16px', borderTop: '1px solid var(--border-dim, #262626)' }}>
                   <h4 style={{ margin: '0 0 12px 0', fontSize: '14px', fontWeight: '600', color: '#c084fc', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                    🏠 4. Address & Hostel Living Preferences
+                    4. Address &amp; Hostel Living Preferences
                   </h4>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px' }}>
                     <div className="form-group" style={{ gridColumn: 'span 2' }}>
@@ -962,7 +961,7 @@ function StudentProfile({ token }) {
                   disabled={saving}
                   style={{ padding: '8px 22px', borderRadius: '6px', cursor: 'pointer', fontWeight: '600' }}
                 >
-                  {saving ? 'Saving Details...' : '💾 Save Profile & KYC'}
+                  {saving ? 'Saving Details...' : 'Save Profile & KYC'}
                 </button>
               </div>
             </form>
@@ -1000,7 +999,7 @@ function StudentProfile({ token }) {
             onClick={(e) => e.stopPropagation()}
           >
             <h3 style={{ margin: '0 0 10px 0', fontSize: '17px', color: 'var(--text-main, #fff)' }}>
-              🚪 Hostel Exit & Security Deposit Claim
+              Hostel Exit &amp; Security Deposit Claim
             </h3>
             <p style={{ fontSize: '13px', color: 'var(--text-muted, #aaa)', marginBottom: '16px' }}>
               Submitting this request will vacate your room immediately and place your <strong>₹5,000 Security Deposit</strong> into the clearance queue for refund by the Warden.

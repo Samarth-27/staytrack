@@ -32,7 +32,7 @@ function OwnerPendingStudents({ token }) {
   return (
     <div className="pending-students-container">
       <div className="pending-summary">
-        <h3>⚠️ Total Pending: ₹{totalPendingAmount}</h3>
+        <h3>Total Pending: ₹{totalPendingAmount}</h3>
         <p>Students: {pendingStudents.length}</p>
       </div>
 

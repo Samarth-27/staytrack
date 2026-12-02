@@ -9,8 +9,8 @@ function StudentNotices() {
 
   return (
     <div className="notices-container" style={{ padding: '8px 0' }}>
-      <h2 style={{ margin: '0 0 6px 0', fontSize: '22px', fontWeight: '600', color: 'var(--text-main, #ededed)', letterSpacing: '-0.3px', display: 'flex', alignItems: 'center', gap: '10px' }}>
-        <span>📌</span> Notice Board & Updates
+      <h2 style={{ margin: '0 0 6px 0', fontSize: '22px', fontWeight: '600', color: 'var(--text-main, #ededed)', letterSpacing: '-0.3px' }}>
+        Notice Board &amp; Updates
       </h2>
       <p style={{ margin: '0 0 24px 0', color: 'var(--text-muted, #a1a1aa)', fontSize: '14px' }}>
         Important official notifications, schedule updates, and hostel guidelines.
@@ -45,8 +45,8 @@ function StudentNotices() {
       </div>
       
       <div style={{ marginTop: '28px', padding: '22px', background: 'var(--bg-surface, #0a0a0a)', borderRadius: '10px', border: '1px solid var(--border-dim, #262626)' }}>
-        <h3 style={{ margin: '0 0 12px 0', color: '#fbbf24', fontSize: '16px', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <span>⚠️</span> Hostel Rules & Regulations
+        <h3 style={{ margin: '0 0 12px 0', color: '#fbbf24', fontSize: '16px', fontWeight: '600' }}>
+          Hostel Rules &amp; Regulations
         </h3>
         <ul style={{ paddingLeft: '20px', margin: 0, color: 'var(--text-main, #ededed)', lineHeight: '1.8', fontSize: '14px' }}>
           <li>No loud music after 10 PM.</li>

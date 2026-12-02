@@ -119,7 +119,7 @@ function SecurityDepositList({ token, role = 'warden' }) {
       {/* Title & Description */}
       <div className="section-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
         <div>
-          <h2>💰 Security Deposit Exchange & Clearance</h2>
+          <h2>Security Deposit Exchange &amp; Clearance</h2>
           <p style={{ margin: '4px 0 0 0', fontSize: '13px', color: 'var(--text-muted, #888)' }}>
             Students vacating the hostel are removed from rooms and passed here. The record is cleared once the security deposit is refunded back by the warden.
           </p>
@@ -130,7 +130,7 @@ function SecurityDepositList({ token, role = 'warden' }) {
           disabled={loading}
           style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
         >
-          🔄 Refresh List
+          Refresh List
         </button>
       </div>
 
@@ -155,7 +155,7 @@ function SecurityDepositList({ token, role = 'warden' }) {
       {/* KPI Cards */}
       <div className="summary-cards" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '24px' }}>
         <div className="card" style={{ background: 'var(--bg-surface, #121212)', border: '1px solid rgba(251, 191, 36, 0.4)', borderRadius: '10px', padding: '16px' }}>
-          <h4 style={{ margin: '0 0 6px 0', fontSize: '13px', color: 'var(--text-muted, #888)' }}>⏳ Pending Clearance</h4>
+          <h4 style={{ margin: '0 0 6px 0', fontSize: '13px', color: 'var(--text-muted, #888)' }}>Pending Clearance</h4>
           <p className="amount" style={{ margin: 0, fontSize: '24px', fontWeight: '700', color: '#fbbf24' }}>
             {stats.pendingCount}
           </p>
@@ -165,7 +165,7 @@ function SecurityDepositList({ token, role = 'warden' }) {
         </div>
 
         <div className="card" style={{ background: 'var(--bg-surface, #121212)', border: '1px solid rgba(52, 211, 153, 0.4)', borderRadius: '10px', padding: '16px' }}>
-          <h4 style={{ margin: '0 0 6px 0', fontSize: '13px', color: 'var(--text-muted, #888)' }}>✅ Refunded & Cleared</h4>
+          <h4 style={{ margin: '0 0 6px 0', fontSize: '13px', color: 'var(--text-muted, #888)' }}>Refunded &amp; Cleared</h4>
           <p className="amount" style={{ margin: 0, fontSize: '24px', fontWeight: '700', color: '#34d399' }}>
             {stats.refundedCount}
           </p>
@@ -175,7 +175,7 @@ function SecurityDepositList({ token, role = 'warden' }) {
         </div>
 
         <div className="card" style={{ background: 'var(--bg-surface, #121212)', border: '1px solid var(--border-dim, #262626)', borderRadius: '10px', padding: '16px' }}>
-          <h4 style={{ margin: '0 0 6px 0', fontSize: '13px', color: 'var(--text-muted, #888)' }}>✂️ Total Deductions Retained</h4>
+          <h4 style={{ margin: '0 0 6px 0', fontSize: '13px', color: 'var(--text-muted, #888)' }}>Total Deductions Retained</h4>
           <p className="amount" style={{ margin: 0, fontSize: '24px', fontWeight: '700', color: '#f87171' }}>
             ₹{stats.totalDeductionsAmount.toLocaleString('en-IN')}
           </p>
@@ -207,7 +207,7 @@ function SecurityDepositList({ token, role = 'warden' }) {
               cursor: 'pointer'
             }}
           >
-            ⏳ Pending Refund ({stats.pendingCount})
+            Pending Refund ({stats.pendingCount})
           </button>
           
           <button 
@@ -223,7 +223,7 @@ function SecurityDepositList({ token, role = 'warden' }) {
               cursor: 'pointer'
             }}
           >
-            ✅ Cleared & Refunded ({stats.refundedCount})
+            Cleared &amp; Refunded ({stats.refundedCount})
           </button>
 
           <button 
@@ -245,7 +245,7 @@ function SecurityDepositList({ token, role = 'warden' }) {
 
         <input 
           type="text" 
-          placeholder="🔍 Search student, vacated room, UPI, or txn ID..." 
+          placeholder="Search student, vacated room, UPI, or txn ID..." 
           value={searchTerm} 
           onChange={(e) => setSearchTerm(e.target.value)} 
           style={{
@@ -293,7 +293,7 @@ function SecurityDepositList({ token, role = 'warden' }) {
                             {deposit.studentName}
                           </strong>
                           <div style={{ fontSize: '12px', color: 'var(--text-muted, #888)', marginTop: '2px' }}>
-                            @{deposit.studentUsername} {deposit.studentPhone ? `• 📞 ${deposit.studentPhone}` : ''}
+                            @{deposit.studentUsername} {deposit.studentPhone ? `• ${deposit.studentPhone}` : ''}
                           </div>
                         </div>
                       </td>
@@ -365,7 +365,7 @@ function SecurityDepositList({ token, role = 'warden' }) {
                           color: isPending ? '#fbbf24' : '#34d399',
                           border: `1px solid ${isPending ? 'rgba(251, 191, 36, 0.3)' : 'rgba(52, 211, 153, 0.3)'}`
                         }}>
-                          {isPending ? '⏳ Refund Pending' : '✅ Cleared / Refunded'}
+                          {isPending ? 'Refund Pending' : 'Cleared / Refunded'}
                         </span>
                       </td>
 
@@ -385,7 +385,7 @@ function SecurityDepositList({ token, role = 'warden' }) {
                               color: '#fff'
                             }}
                           >
-                            💸 Refund & Clear
+                            Refund &amp; Clear
                           </button>
                         ) : (
                           <div style={{ fontSize: '11px', color: 'var(--text-muted, #888)' }}>
@@ -451,7 +451,7 @@ function SecurityDepositList({ token, role = 'warden' }) {
             }}>
               <div>
                 <h3 style={{ margin: 0, fontSize: '17px', fontWeight: '600', color: 'var(--text-main, #fff)' }}>
-                  💸 Settle Security Deposit Refund
+                  Settle Security Deposit Refund
                 </h3>
                 <p style={{ margin: '2px 0 0 0', fontSize: '12px', color: 'var(--text-muted, #888)' }}>
                   Refunding student: <strong>{selectedDeposit.studentName}</strong> (Room {selectedDeposit.vacatedRoomNumber || 'N/A'})
@@ -519,7 +519,7 @@ function SecurityDepositList({ token, role = 'warden' }) {
                     checked={refundForm.roomKeyReturned} 
                     onChange={(e) => setRefundForm({ ...refundForm, roomKeyReturned: e.target.checked })} 
                   />
-                  🔑 Room Keys Handed Over
+                  Room Keys Handed Over
                 </label>
                 <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: '#fff', cursor: 'pointer' }}>
                   <input 
@@ -527,14 +527,14 @@ function SecurityDepositList({ token, role = 'warden' }) {
                     checked={refundForm.roomInspectionPassed} 
                     onChange={(e) => setRefundForm({ ...refundForm, roomInspectionPassed: e.target.checked })} 
                   />
-                  🧹 Room Inspection Done
+                  Room Inspection Done
                 </label>
               </div>
 
               {/* Student Target Bank / UPI Details */}
               {selectedDeposit.studentBankDetails?.upiId && (
                 <div style={{ background: 'rgba(59, 130, 246, 0.1)', border: '1px solid rgba(59, 130, 246, 0.3)', padding: '10px', borderRadius: '6px', fontSize: '12px', color: '#93c5fd' }}>
-                  💡 Student requested refund to UPI ID: <strong>{selectedDeposit.studentBankDetails.upiId}</strong>
+                  Student requested refund to UPI ID: <strong>{selectedDeposit.studentBankDetails.upiId}</strong>
                 </div>
               )}
 

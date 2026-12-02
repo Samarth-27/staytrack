@@ -56,7 +56,7 @@ function StudentComplaints({ token }) {
       <div className="section-header">
         <h2>My Complaints</h2>
         <button className="btn-primary" onClick={() => setShowForm(!showForm)}>
-          {showForm ? '✕ Cancel' : '➕ New Complaint'}
+          {showForm ? 'Cancel' : '+ New Complaint'}
         </button>
       </div>
 

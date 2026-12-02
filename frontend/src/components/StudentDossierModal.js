@@ -1,3 +1,4 @@
+
 import React, { useState } from 'react';
 
 /**
@@ -34,7 +35,7 @@ function StudentDossierModal({ student, onClose }) {
   const completion = student.profileCompletionPercentage !== undefined ? student.profileCompletionPercentage : (student.profileCompleted ? 100 : 40);
 
   return (
-    <div 
+    <div
       style={{
         position: 'fixed',
         top: 0,
@@ -51,7 +52,7 @@ function StudentDossierModal({ student, onClose }) {
       }}
       onClick={onClose}
     >
-      <div 
+      <div
         style={{
           background: 'var(--bg-surface, #121212)',
           border: '1px solid var(--border-strong, #333)',
@@ -101,11 +102,11 @@ function StudentDossierModal({ student, onClose }) {
                   {student.roomNumber ? `Room ${student.roomNumber}` : 'Room Unassigned'}
                 </span>
                 <span>•</span>
-                <span style={{ 
+                <span style={{
                   color: student.presenceStatus === 'on_leave' ? 'var(--warning, #fbbf24)' : 'var(--success, #34d399)',
                   fontWeight: '500'
                 }}>
-                  {student.presenceStatus === 'on_leave' ? '🔴 On Leave (At Home)' : '🟢 In Hostel'}
+                  {student.presenceStatus === 'on_leave' ? 'On Leave (At Home)' : 'In Hostel'}
                 </span>
               </div>
             </div>
@@ -121,10 +122,10 @@ function StudentDossierModal({ student, onClose }) {
               color: completion >= 80 ? '#34d399' : '#fbbf24',
               border: `1px solid ${completion >= 80 ? 'rgba(52, 211, 153, 0.3)' : 'rgba(251, 191, 36, 0.3)'}`
             }}>
-              {completion >= 80 ? `✓ KYC Complete (${completion}%)` : `⚠️ KYC Incomplete (${completion}%)`}
+              {completion >= 80 ? `KYC Complete (${completion}%)` : `KYC Incomplete (${completion}%)`}
             </span>
-            <button 
-              onClick={handlePrint} 
+            <button
+              onClick={handlePrint}
               style={{
                 background: 'transparent',
                 border: '1px solid var(--border-dim, #333)',
@@ -136,9 +137,9 @@ function StudentDossierModal({ student, onClose }) {
               }}
               title="Print Dossier"
             >
-              🖨️ Print
+              Print
             </button>
-            <button 
+            <button
               onClick={onClose}
               style={{
                 background: 'transparent',
@@ -158,7 +159,7 @@ function StudentDossierModal({ student, onClose }) {
 
         {/* Body (Scrollable) */}
         <div style={{ padding: '24px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          
+
           {/* Section 1: Academic & Study Status */}
           <div style={{
             background: 'var(--bg-hover, #1a1a1a)',
@@ -167,8 +168,8 @@ function StudentDossierModal({ student, onClose }) {
             padding: '16px'
           }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '14px' }}>
-              <h3 style={{ margin: 0, fontSize: '15px', fontWeight: '600', color: 'var(--text-main, #fff)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span>🎓</span> Academic & Current Study Status
+              <h3 style={{ margin: 0, fontSize: '15px', fontWeight: '600', color: 'var(--text-main, #fff)' }}>
+                Academic &amp; Current Study Status
               </h3>
               {student.studyStatus && (
                 <span style={{
@@ -226,8 +227,8 @@ function StudentDossierModal({ student, onClose }) {
             borderRadius: '8px',
             padding: '16px'
           }}>
-            <h3 style={{ margin: '0 0 14px 0', fontSize: '15px', fontWeight: '600', color: 'var(--text-main, #fff)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span>🪪</span> Identity & Aadhaar KYC
+            <h3 style={{ margin: '0 0 14px 0', fontSize: '15px', fontWeight: '600', color: 'var(--text-main, #fff)' }}>
+              Identity &amp; Aadhaar KYC
             </h3>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px' }}>
@@ -238,8 +239,8 @@ function StudentDossierModal({ student, onClose }) {
                     {showAadhar ? formatAadhar(student.aadharNumber) : maskAadhar(student.aadharNumber)}
                   </span>
                   {student.aadharNumber && (
-                    <button 
-                      type="button" 
+                    <button
+                      type="button"
                       onClick={() => setShowAadhar(!showAadhar)}
                       style={{
                         background: 'transparent',
@@ -272,7 +273,7 @@ function StudentDossierModal({ student, onClose }) {
 
               <div>
                 <span style={{ fontSize: '12px', color: 'var(--text-muted, #888)', display: 'block' }}>Blood Group</span>
-                <span style={{ 
+                <span style={{
                   display: 'inline-block',
                   background: student.bloodGroup ? 'rgba(239, 68, 68, 0.2)' : 'transparent',
                   color: student.bloodGroup ? '#f87171' : 'var(--text-muted, #888)',
@@ -281,21 +282,21 @@ function StudentDossierModal({ student, onClose }) {
                   fontWeight: '600',
                   fontSize: '13px'
                 }}>
-                  {student.bloodGroup ? `🩸 ${student.bloodGroup}` : 'Not Provided'}
+                  {student.bloodGroup || 'Not Provided'}
                 </span>
               </div>
 
               <div>
                 <span style={{ fontSize: '12px', color: 'var(--text-muted, #888)', display: 'block' }}>Student Phone</span>
                 <span style={{ fontSize: '14px', fontWeight: '500', color: 'var(--text-main, #fff)' }}>
-                  {student.phone ? <a href={`tel:${student.phone}`} style={{ color: '#60a5fa', textDecoration: 'none' }}>📞 {student.phone}</a> : 'Not Provided'}
+                  {student.phone ? <a href={`tel:${student.phone}`} style={{ color: '#60a5fa', textDecoration: 'none' }}>{student.phone}</a> : 'Not Provided'}
                 </span>
               </div>
 
               <div>
                 <span style={{ fontSize: '12px', color: 'var(--text-muted, #888)', display: 'block' }}>Email Address</span>
                 <span style={{ fontSize: '14px', fontWeight: '500', color: 'var(--text-main, #fff)' }}>
-                  {student.email ? <a href={`mailto:${student.email}`} style={{ color: '#60a5fa', textDecoration: 'none' }}>✉️ {student.email}</a> : 'Not Provided'}
+                  {student.email ? <a href={`mailto:${student.email}`} style={{ color: '#60a5fa', textDecoration: 'none' }}>{student.email}</a> : 'Not Provided'}
                 </span>
               </div>
             </div>
@@ -308,8 +309,8 @@ function StudentDossierModal({ student, onClose }) {
             borderRadius: '8px',
             padding: '16px'
           }}>
-            <h3 style={{ margin: '0 0 14px 0', fontSize: '15px', fontWeight: '600', color: 'var(--text-main, #fff)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span>👨‍👩‍👧</span> Parent & Guardian Contacts
+            <h3 style={{ margin: '0 0 14px 0', fontSize: '15px', fontWeight: '600', color: 'var(--text-main, #fff)' }}>
+              Parent &amp; Guardian Contacts
             </h3>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px' }}>
@@ -322,7 +323,7 @@ function StudentDossierModal({ student, onClose }) {
               <div>
                 <span style={{ fontSize: '12px', color: 'var(--text-muted, #888)', display: 'block' }}>Father's Contact</span>
                 <span style={{ fontSize: '14px', fontWeight: '500', color: 'var(--text-main, #fff)' }}>
-                  {student.fatherPhone ? <a href={`tel:${student.fatherPhone}`} style={{ color: '#34d399', textDecoration: 'none' }}>📞 {student.fatherPhone}</a> : 'Not Provided'}
+                  {student.fatherPhone ? <a href={`tel:${student.fatherPhone}`} style={{ color: '#34d399', textDecoration: 'none' }}>{student.fatherPhone}</a> : 'Not Provided'}
                 </span>
               </div>
               <div>
@@ -334,7 +335,7 @@ function StudentDossierModal({ student, onClose }) {
               <div>
                 <span style={{ fontSize: '12px', color: 'var(--text-muted, #888)', display: 'block' }}>Mother's Contact</span>
                 <span style={{ fontSize: '14px', fontWeight: '500', color: 'var(--text-main, #fff)' }}>
-                  {student.motherPhone ? <a href={`tel:${student.motherPhone}`} style={{ color: '#34d399', textDecoration: 'none' }}>📞 {student.motherPhone}</a> : 'Not Provided'}
+                  {student.motherPhone ? <a href={`tel:${student.motherPhone}`} style={{ color: '#34d399', textDecoration: 'none' }}>{student.motherPhone}</a> : 'Not Provided'}
                 </span>
               </div>
               <div>
@@ -346,7 +347,7 @@ function StudentDossierModal({ student, onClose }) {
               <div>
                 <span style={{ fontSize: '12px', color: 'var(--text-muted, #888)', display: 'block' }}>Guardian Phone</span>
                 <span style={{ fontSize: '14px', fontWeight: '500', color: 'var(--text-main, #fff)' }}>
-                  {student.guardianPhone ? <a href={`tel:${student.guardianPhone}`} style={{ color: '#34d399', textDecoration: 'none' }}>📞 {student.guardianPhone}</a> : 'Not Provided'}
+                  {student.guardianPhone ? <a href={`tel:${student.guardianPhone}`} style={{ color: '#34d399', textDecoration: 'none' }}>{student.guardianPhone}</a> : 'Not Provided'}
                 </span>
               </div>
             </div>
@@ -361,8 +362,8 @@ function StudentDossierModal({ student, onClose }) {
               borderRadius: '8px',
               padding: '16px'
             }}>
-              <h3 style={{ margin: '0 0 12px 0', fontSize: '15px', fontWeight: '600', color: '#f87171', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span>🚨</span> Emergency Contact (Immediate)
+              <h3 style={{ margin: '0 0 12px 0', fontSize: '15px', fontWeight: '600', color: '#f87171' }}>
+                Emergency Contact (Immediate)
               </h3>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 <div>
@@ -375,8 +376,8 @@ function StudentDossierModal({ student, onClose }) {
                   <span style={{ fontSize: '12px', color: 'var(--text-muted, #888)', display: 'block' }}>Emergency Phone</span>
                   <div style={{ marginTop: '4px' }}>
                     {student.emergencyContactPhone ? (
-                      <a 
-                        href={`tel:${student.emergencyContactPhone}`} 
+                      <a
+                        href={`tel:${student.emergencyContactPhone}`}
                         style={{
                           display: 'inline-flex',
                           alignItems: 'center',
@@ -390,7 +391,7 @@ function StudentDossierModal({ student, onClose }) {
                           fontSize: '13px'
                         }}
                       >
-                        📞 Call {student.emergencyContactPhone}
+                        Call {student.emergencyContactPhone}
                       </a>
                     ) : (
                       <span style={{ color: 'var(--text-muted, #888)', fontSize: '14px' }}>No Emergency Number on File</span>
@@ -407,8 +408,8 @@ function StudentDossierModal({ student, onClose }) {
               borderRadius: '8px',
               padding: '16px'
             }}>
-              <h3 style={{ margin: '0 0 12px 0', fontSize: '15px', fontWeight: '600', color: 'var(--text-main, #fff)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span>🏠</span> Permanent Address
+              <h3 style={{ margin: '0 0 12px 0', fontSize: '15px', fontWeight: '600', color: 'var(--text-main, #fff)' }}>
+                Permanent Address
               </h3>
               <div style={{ fontSize: '14px', color: 'var(--text-main, #fff)', lineHeight: '1.6' }}>
                 {student.permanentAddress ? (
@@ -432,13 +433,13 @@ function StudentDossierModal({ student, onClose }) {
             borderRadius: '8px',
             padding: '16px'
           }}>
-            <h3 style={{ margin: '0 0 12px 0', fontSize: '15px', fontWeight: '600', color: 'var(--text-main, #fff)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span>🍽️</span> Living & Hostel Preferences
+            <h3 style={{ margin: '0 0 12px 0', fontSize: '15px', fontWeight: '600', color: 'var(--text-main, #fff)' }}>
+              Living &amp; Hostel Preferences
             </h3>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px' }}>
               <div>
                 <span style={{ fontSize: '12px', color: 'var(--text-muted, #888)', display: 'block' }}>Mess Dietary Preference</span>
-                <span style={{ 
+                <span style={{
                   display: 'inline-block',
                   background: student.foodPreference ? 'rgba(52, 211, 153, 0.15)' : 'transparent',
                   color: student.foodPreference ? '#34d399' : 'var(--text-muted, #888)',
@@ -477,8 +478,8 @@ function StudentDossierModal({ student, onClose }) {
           gap: '12px',
           background: 'var(--bg-base, #000)'
         }}>
-          <button 
-            type="button" 
+          <button
+            type="button"
             className="btn-secondary"
             onClick={onClose}
             style={{

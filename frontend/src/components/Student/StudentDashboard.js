@@ -48,7 +48,7 @@ function StudentDashboard({ user, token, onLogout }) {
           className={activeTab === 'polls' ? 'active' : ''} 
           onClick={() => setActiveTab('polls')}
         >
-          🗳️ Service Polls
+          Service Polls
         </button>
         <button 
           className={activeTab === 'notices' ? 'active' : ''} 

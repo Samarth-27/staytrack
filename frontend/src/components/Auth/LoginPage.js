@@ -85,7 +85,7 @@ function LoginPage({ onLogin }) {
 
       <div className="login-container public-login-wrap">
         <div className="login-card">
-          <h1>🏢 StayTrack</h1>
+          <h1>StayTrack</h1>
           <h2>Sanmati Bhavan Hostel Portal</h2>
 
           <form onSubmit={handleSubmit}>
@@ -136,7 +136,7 @@ function LoginPage({ onLogin }) {
                   style={{ padding: '8px 10px', fontSize: '12px', borderRadius: '6px', border: '1px solid #cbd5e1', cursor: 'pointer', background: '#f8fafc', color: '#111' }}
                   title="Refresh CAPTCHA"
                 >
-                  ↻ Refresh
+                  Refresh
                 </button>
               </div>
               <input
@@ -151,10 +151,10 @@ function LoginPage({ onLogin }) {
               />
             </div>
 
-            {error && <div className="error-message">❌ {error}</div>}
+            {error && <div className="error-message">{error}</div>}
 
             <button type="submit" disabled={loading} className="login-btn btn-cta-primary">
-              {loading ? '🔄 Signing in...' : 'Sign In to Hostel Portal'}
+              {loading ? 'Signing in...' : 'Sign In to Hostel Portal'}
             </button>
           </form>
 
@@ -170,11 +170,11 @@ function LoginPage({ onLogin }) {
 
           {isDevelopment && (
             <div className="demo-credentials">
-              <strong>📝 Development Credentials:</strong>
+              <strong>Development Credentials:</strong>
               <p><strong>Owner:</strong> owner / owner@123</p>
               <p><strong>Warden:</strong> warden / warden@123</p>
               <p style={{ marginTop: '10px', fontSize: '11px', fontStyle: 'italic' }}>
-                💡 Hidden automatically in production builds
+                Hidden automatically in production builds
               </p>
             </div>
           )}
