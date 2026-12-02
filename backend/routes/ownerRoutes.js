@@ -8,7 +8,7 @@ const Payment = require('../models/Payment');
 const Complaint = require('../models/Complaint');
 const AuditLog = require('../models/AuditLog');
 const { generateMissingPayments } = require('../utils/paymentGenerator');
-const { formatPaymentsForClient } = require('../utils/helpers');
+const { formatPaymentsForClient, buildLiveRoomsSnapshot } = require('../utils/helpers');
 const { getOrSetCache, getCacheStats } = require('../utils/cacheService');
 
 const router = express.Router();
@@ -22,8 +22,8 @@ router.get('/dashboard', verifyToken, checkRole(['owner']), async (req, res) => 
       await generateMissingPayments();
       const [
         totalStudents,
-        totalRooms,
-        occupiedRooms,
+        allRooms,
+        activeRoomStudents,
         pendingPayments,
         paidPayments,
         openComplaints,
@@ -31,8 +31,8 @@ router.get('/dashboard', verifyToken, checkRole(['owner']), async (req, res) => 
         studentsInMess
       ] = await Promise.all([
         User.countDocuments({ role: 'student' }),
-        Room.countDocuments(),
-        Room.countDocuments({ status: 'occupied' }),
+        Room.find().select('roomNumber capacity').lean(),
+        User.find({ role: 'student', status: { $ne: 'archived' }, roomNumber: { $ne: null } }).select('roomNumber').lean(),
         Payment.countDocuments({ status: 'pending' }),
         Payment.countDocuments({ status: 'paid' }),
         Complaint.countDocuments({ status: 'open' }),
@@ -43,12 +43,15 @@ router.get('/dashboard', verifyToken, checkRole(['owner']), async (req, res) => 
         User.countDocuments({ role: 'student', status: 'active', presenceStatus: 'in_hostel' })
       ]);
 
+      const roomStats = buildLiveRoomsSnapshot(allRooms, activeRoomStudents);
+
       return {
         totalStudents,
         studentsInMess,
-        totalRooms,
-        occupiedRooms,
-        vacantRooms: totalRooms - occupiedRooms,
+        totalRooms: roomStats.totalRooms,
+        occupiedRooms: roomStats.occupiedRooms,
+        vacantRooms: roomStats.vacantRooms,
+        emptySeats: roomStats.emptySeats,
         pendingPayments,
         paidPayments,
         openComplaints,

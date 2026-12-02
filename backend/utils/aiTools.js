@@ -736,49 +736,47 @@ const executeTool = async (toolName, rawArgs, user) => {
 
       case 'getRoomOccupancy': {
         if (userRole !== 'warden' && userRole !== 'owner') return { error: 'You have encountered an error: Unauthorized access.' };
-        const totalRooms = await Room.countDocuments();
-        const vacantCount = await Room.countDocuments({ status: 'vacant' });
-        
-        // Find occupied rooms and populate assigned students
-        const occupiedRooms = await Room.find({
-          $or: [{ status: 'occupied' }, { 'students.0': { $exists: true } }]
-        }).populate('students', 'name username email phone roomNumber rollNumber enrollmentNumber').lean();
+        const { buildLiveRoomsSnapshot } = require('./helpers');
+        const [allRooms, activeStudents] = await Promise.all([
+          Room.find().sort({ roomNumber: 1 }).lean(),
+          User.find({ role: 'student', status: { $ne: 'archived' }, roomNumber: { $ne: null } })
+            .select('name username email phone roomNumber rollNumber enrollmentNumber')
+            .lean()
+        ]);
 
-        const occupiedList = [];
-        for (const r of occupiedRooms) {
-          let studentDetails = (r.students || []).map(s => ({
-            name: s.name,
-            username: s.username,
-            phone: s.phone,
-            email: s.email,
-            enrollmentNumber: s.enrollmentNumber || s.rollNumber
+        const snapshot = buildLiveRoomsSnapshot(allRooms, activeStudents);
+        const vacantRoomDetails = snapshot.rooms
+          .filter(r => r.emptyBeds > 0)
+          .map(r => ({
+            roomNumber: r.roomNumber,
+            capacity: r.capacity,
+            occupiedBeds: r.occupiedBeds,
+            emptyBeds: r.emptyBeds,
+            occupants: r.students.map(s => s.name)
           }));
 
-          // Fallback: If r.students array was empty but room is marked occupied, find students with this roomNumber
-          if (studentDetails.length === 0) {
-            const matched = await User.find({ role: 'student', roomNumber: r.roomNumber, status: { $ne: 'archived' } })
-              .select('name username phone email enrollmentNumber rollNumber')
-              .lean();
-            studentDetails = matched.map(s => ({
+        const occupiedList = snapshot.rooms
+          .filter(r => r.occupiedBeds > 0)
+          .map(r => ({
+            roomNumber: r.roomNumber,
+            capacity: r.capacity,
+            occupantsCount: r.occupiedBeds,
+            emptyBeds: r.emptyBeds,
+            students: r.students.map(s => ({
               name: s.name,
               username: s.username,
               phone: s.phone,
               email: s.email,
               enrollmentNumber: s.enrollmentNumber || s.rollNumber
-            }));
-          }
-
-          occupiedList.push({
-            roomNumber: r.roomNumber,
-            capacity: r.capacity || 2,
-            occupantsCount: studentDetails.length,
-            students: studentDetails
-          });
-        }
+            }))
+          }));
 
         return {
-          totalRooms,
-          vacantRooms: vacantCount,
+          totalRooms: snapshot.totalRooms,
+          fullRooms: snapshot.occupiedRooms,
+          vacantRoomsCount: snapshot.vacantRooms,
+          emptySeatsTotal: snapshot.emptySeats,
+          vacantRooms: vacantRoomDetails,
           occupiedRoomsCount: occupiedList.length,
           occupiedRooms: occupiedList
         };

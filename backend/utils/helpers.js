@@ -141,3 +141,56 @@ exports.formatPaymentsForClient = (payments) => {
     };
   });
 };
+
+/**
+ * Computes authoritative room occupancy and vacancy counts directly from active student assignments
+ * so partially filled rooms (e.g., 1/2 seats) always count toward available vacancy.
+ */
+exports.buildLiveRoomsSnapshot = (rooms = [], activeStudents = []) => {
+  const byRoom = new Map();
+  for (const s of activeStudents) {
+    if (s.roomNumber == null) continue;
+    const key = Number(s.roomNumber);
+    if (!byRoom.has(key)) byRoom.set(key, []);
+    byRoom.get(key).push(s);
+  }
+
+  let occupiedRooms = 0;
+  let vacantRooms = 0;
+  let totalCapacity = 0;
+  let occupiedSeats = 0;
+  let emptySeats = 0;
+
+  const enrichedRooms = rooms.map((r) => {
+    const cap = Number(r.capacity) || 2;
+    const occupants = byRoom.get(Number(r.roomNumber)) || [];
+    const filled = occupants.length;
+    const free = Math.max(0, cap - filled);
+    const isFull = filled >= cap;
+
+    totalCapacity += cap;
+    occupiedSeats += filled;
+    emptySeats += free;
+    if (isFull) occupiedRooms += 1;
+    else vacantRooms += 1;
+
+    return {
+      ...r,
+      capacity: cap,
+      students: occupants,
+      occupiedBeds: filled,
+      emptyBeds: free,
+      status: isFull ? 'occupied' : 'vacant'
+    };
+  });
+
+  return {
+    rooms: enrichedRooms,
+    totalRooms: rooms.length,
+    occupiedRooms,
+    vacantRooms,
+    totalCapacity,
+    occupiedSeats,
+    emptySeats
+  };
+};

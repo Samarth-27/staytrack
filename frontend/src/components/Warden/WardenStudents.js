@@ -33,7 +33,7 @@ function WardenStudents({ token }) {
   const fetchRooms = async () => {
     try {
       const response = await axios.get(`${API_URL}/warden/rooms`, { headers: { Authorization: `Bearer ${token}` } });
-      setVacantRooms(response.data.filter(r => r.status === 'vacant'));
+      setVacantRooms(response.data.filter(r => (r.students ? r.students.length < (r.capacity || 2) : r.status === 'vacant')));
     } catch (error) {
       console.error('Error fetching rooms:', error);
     }
@@ -287,9 +287,14 @@ function WardenStudents({ token }) {
               <label>Room Number</label>
               <select value={newStudent.roomNumber} onChange={(e) => setNewStudent({...newStudent, roomNumber: e.target.value ? parseInt(e.target.value) : ''})} required>
                 <option value="" disabled>Select a vacant room</option>
-                {vacantRooms.map(r => (
-                  <option key={r._id} value={r.roomNumber}>Room {r.roomNumber} (Capacity: {r.capacity})</option>
-                ))}
+                {vacantRooms.map(r => {
+                  const freeSeats = Math.max(0, (r.capacity || 2) - (r.students?.length || 0));
+                  return (
+                    <option key={r._id} value={r.roomNumber}>
+                      Room {r.roomNumber} ({freeSeats}/{r.capacity || 2} seat{freeSeats === 1 ? '' : 's'} free)
+                    </option>
+                  );
+                })}
               </select>
             </div>
           </div>

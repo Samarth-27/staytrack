@@ -198,16 +198,21 @@ router.get('/analytics/predictions', verifyToken, checkRole(['owner', 'warden'])
  */
 router.get('/reports/warden-summary', verifyToken, checkRole(['warden', 'owner']), aiLimiter, async (req, res) => {
   try {
-    const complaints = await Complaint.find().populate('student', 'name roomNumber');
-    const rooms = await Room.find();
+    const { buildLiveRoomsSnapshot } = require('../utils/helpers');
+    const [complaints, rooms, activeStudents] = await Promise.all([
+      Complaint.find().populate('student', 'name roomNumber'),
+      Room.find().lean(),
+      User.find({ role: 'student', status: { $ne: 'archived' }, roomNumber: { $ne: null } }).select('roomNumber').lean()
+    ]);
 
     const openComplaints = complaints.filter(c => c.status !== 'resolved');
-    const vacantRooms = rooms.filter(r => r.status === 'vacant').length;
+    const roomStats = buildLiveRoomsSnapshot(rooms, activeStudents);
+    const vacantRooms = roomStats.vacantRooms;
     const highPriorityIssues = openComplaints.filter(c => c.priority === 'high');
 
     const dataSnapshot = `
       Active Complaints: ${openComplaints.length}
-      Vacant Rooms: ${vacantRooms}
+      Rooms With Vacant Beds: ${vacantRooms} (${roomStats.emptySeats} empty beds)
       High Priority Issues: ${highPriorityIssues.length}
       Total Rooms: ${rooms.length}
     `;

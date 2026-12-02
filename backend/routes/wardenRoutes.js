@@ -8,7 +8,7 @@ const Room = require('../models/Room');
 const Payment = require('../models/Payment');
 const Complaint = require('../models/Complaint');
 const { generateMissingPayments } = require('../utils/paymentGenerator');
-const { formatPaymentsForClient } = require('../utils/helpers');
+const { formatPaymentsForClient, buildLiveRoomsSnapshot } = require('../utils/helpers');
 const { getOrSetCache, invalidateCacheKeys } = require('../utils/cacheService');
 
 const router = express.Router();
@@ -156,18 +156,11 @@ router.get('/rooms', verifyToken, checkRole(['warden', 'owner']), async (req, re
   try {
     const roomsWithOccupants = await getOrSetCache('rooms:all', 60, async () => {
       const [rooms, students] = await Promise.all([
-        Room.find().lean(),
+        Room.find().sort({ roomNumber: 1 }).lean(),
         User.find({ role: 'student', status: { $ne: 'archived' } }).select('-password').lean()
       ]);
 
-      return rooms.map(r => {
-        const occupants = students.filter(s => s.roomNumber === r.roomNumber);
-        return {
-          ...r,
-          students: occupants,
-          status: occupants.length >= r.capacity ? 'occupied' : 'vacant'
-        };
-      });
+      return buildLiveRoomsSnapshot(rooms, students).rooms;
     });
 
     res.json(roomsWithOccupants);
