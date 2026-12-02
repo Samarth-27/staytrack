@@ -244,9 +244,18 @@ router.put('/payment/:id', verifyToken, checkRole(['warden']), validateObjectIdP
       return res.status(404).json({ message: 'Payment not found' });
     }
 
-    const updateFields = { status: 'paid', paidDate: Date.now() };
-    if (existingPayment.status === 'pending' && existingPayment.onlineAmount === 0 && existingPayment.cashAmount === 0) {
-      updateFields.cashAmount = existingPayment.amount || 8500;
+    const totalDue = (existingPayment.amount || 8500) + (existingPayment.penaltyAmount || 0);
+    const currentOnline = Number(existingPayment.onlineAmount) || 0;
+    const currentCash = Number(existingPayment.cashAmount) || 0;
+    const paidSoFar = currentOnline + currentCash;
+    const verifyPartialOnly = Boolean(req.body?.verifyPartialOnly) && paidSoFar > 0 && paidSoFar < totalDue;
+
+    const updateFields = verifyPartialOnly
+      ? { status: 'pending' }
+      : { status: 'paid', paidDate: Date.now() };
+
+    if (!verifyPartialOnly && paidSoFar < totalDue) {
+      updateFields.cashAmount = currentCash + (totalDue - paidSoFar);
     }
 
     const payment = await Payment.findByIdAndUpdate(req.params.id, updateFields, { new: true }).lean();

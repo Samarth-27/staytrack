@@ -1763,3 +1763,60 @@ a:hover {
 .status.occupied {
   color: var(--text-muted);
 }
+
+/* ============ STUDENT MULTI-MODE PAYMENT PLANS ============ */
+.payment-plan-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+  margin: 14px 0 20px;
+}
+
+.payment-plan-card {
+  text-align: left;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--bg-base);
+  border: 1px solid var(--border-dim);
+  color: var(--text-main);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.payment-plan-card:hover {
+  border-color: var(--border-strong);
+}
+
+.payment-plan-card.active {
+  border-color: #6382ff;
+  background: rgba(67, 97, 238, 0.14);
+}
+
+.payment-plan-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #ffffff;
+  margin-bottom: 4px;
+}
+
+.payment-plan-desc {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+.payment-breakdown-box {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-dim);
+  font-size: 13px;
+}
+
+.payment-breakdown-box span {
+  color: var(--text-muted);
+  margin-right: 4px;
+}

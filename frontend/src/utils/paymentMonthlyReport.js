@@ -31,6 +31,13 @@ export function getWardenPaymentAmount(payment) {
   return (Number(payment?.amount) || 8500) + (Number(payment?.penaltyAmount) || 0);
 }
 
+export function getRecordedPaidAmount(payment, totalAmount) {
+  if (!payment) return 0;
+  if (payment.status === 'paid') return totalAmount;
+  const recorded = (Number(payment.onlineAmount) || 0) + (Number(payment.cashAmount) || 0);
+  return Math.min(totalAmount, recorded);
+}
+
 export function getOwnerRentAmount() {
   return 3500;
 }
@@ -73,17 +80,15 @@ export function buildMonthlyReport(payments, getAmountFn = getWardenPaymentAmoun
     if (p.status === 'paid') {
       bucket.paidCount += 1;
       bucket.receivedAmount += amt;
-    } else if (p.status === 'pending_verification') {
-      bucket.reviewingCount += 1;
-      bucket.pendingCount += 1;
-      bucket.pendingAmount += amt;
-    } else if (p.status === 'overdue') {
-      bucket.overdueCount += 1;
-      bucket.pendingCount += 1;
-      bucket.pendingAmount += amt;
     } else {
+      const partialPaid = getAmountFn === getOwnerRentAmount
+        ? Math.min(amt, Math.max(0, ((Number(p.onlineAmount) || 0) + (Number(p.cashAmount) || 0)) - 5000))
+        : getRecordedPaidAmount(p, amt);
+      bucket.receivedAmount += partialPaid;
+      bucket.pendingAmount += Math.max(0, amt - partialPaid);
       bucket.pendingCount += 1;
-      bucket.pendingAmount += amt;
+      if (p.status === 'pending_verification') bucket.reviewingCount += 1;
+      else if (p.status === 'overdue') bucket.overdueCount += 1;
     }
   }
 

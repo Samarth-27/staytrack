@@ -7,6 +7,7 @@ import {
   exportMonthlyPaymentPdf,
   formatINR,
   formatMonthLabel,
+  getRecordedPaidAmount,
   getWardenPaymentAmount,
   isUnpaidStatus
 } from '../../utils/paymentMonthlyReport';
@@ -38,9 +39,9 @@ function WardenPayments({ token }) {
     fetchPayments();
   }, [fetchPayments]);
 
-  const handleMarkPaid = async (paymentId) => {
+  const handleMarkPaid = async (paymentId, verifyPartialOnly = false) => {
     try {
-      await axios.put(`${API_URL}/warden/payment/${paymentId}`, {}, {
+      await axios.put(`${API_URL}/warden/payment/${paymentId}`, { verifyPartialOnly }, {
         headers: { Authorization: `Bearer ${token}` }
       });
       fetchPayments();
@@ -135,12 +136,11 @@ function WardenPayments({ token }) {
   if (loading) return <div className="loading">Loading...</div>;
 
   const totalAmount = monthScopedPayments.reduce((sum, p) => sum + getWardenPaymentAmount(p), 0);
-  const paidAmount = monthScopedPayments
-    .filter((p) => p.status === 'paid')
-    .reduce((sum, p) => sum + getWardenPaymentAmount(p), 0);
-  const pendingAmount = monthScopedPayments
-    .filter((p) => isUnpaidStatus(p.status))
-    .reduce((sum, p) => sum + getWardenPaymentAmount(p), 0);
+  const paidAmount = monthScopedPayments.reduce(
+    (sum, p) => sum + getRecordedPaidAmount(p, getWardenPaymentAmount(p)),
+    0
+  );
+  const pendingAmount = Math.max(0, totalAmount - paidAmount);
   const paidCount = monthScopedPayments.filter((p) => p.status === 'paid').length;
   const periodLabel = selectedMonth === 'all'
     ? `Across ${monthlySummary.length} month${monthlySummary.length === 1 ? '' : 's'}`
@@ -227,6 +227,11 @@ function WardenPayments({ token }) {
                 <td className="amount">₹{formatINR(payment.cashAmount || 0)}</td>
                 <td className="amount">
                   <strong>₹{formatINR(getWardenPaymentAmount(payment))}</strong>
+                  {payment.status !== 'paid' && ((payment.onlineAmount || 0) + (payment.cashAmount || 0)) > 0 && (
+                    <div style={{ fontSize: '11px', color: '#fbbf24' }}>
+                      Paid ₹{formatINR((payment.onlineAmount || 0) + (payment.cashAmount || 0))} · Due ₹{formatINR(Math.max(0, getWardenPaymentAmount(payment) - ((payment.onlineAmount || 0) + (payment.cashAmount || 0))))}
+                    </div>
+                  )}
                   {payment.penaltyAmount > 0 && (
                     <div style={{ fontSize: '12px', color: '#f87171' }}>
                       Inc. ₹{formatINR(payment.penaltyAmount)} Late Fee
@@ -256,16 +261,27 @@ function WardenPayments({ token }) {
                 </td>
                 <td>
                   <span className={`status ${payment.status}`}>
-                    {payment.status === 'pending_verification' ? 'Reviewing' : payment.status}
+                    {payment.status === 'pending_verification'
+                      ? 'Reviewing'
+                      : payment.status === 'pending' && ((payment.onlineAmount || 0) + (payment.cashAmount || 0)) > 0
+                        ? 'Half Paid'
+                        : payment.status}
                   </span>
                 </td>
                 <td>
                   {isUnpaidStatus(payment.status) ? (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                      <div style={{ display: 'flex', gap: '5px' }}>
-                        <button type="button" className="btn-small success" onClick={() => handleMarkPaid(payment._id)}>
-                          {payment.status === 'pending_verification' ? 'Approve' : 'Mark Paid'}
+                      <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
+                        <button type="button" className="btn-small success" onClick={() => handleMarkPaid(payment._id, false)}>
+                          {payment.status === 'pending_verification' ? 'Approve Full' : 'Mark Paid'}
                         </button>
+                        {payment.status === 'pending_verification' &&
+                          ((payment.onlineAmount || 0) + (payment.cashAmount || 0)) > 0 &&
+                          ((payment.onlineAmount || 0) + (payment.cashAmount || 0)) < getWardenPaymentAmount(payment) && (
+                          <button type="button" className="btn-small" onClick={() => handleMarkPaid(payment._id, true)}>
+                            Verify Half
+                          </button>
+                        )}
                         {payment.status === 'pending_verification' && (
                           <button type="button" className="btn-small danger" onClick={() => handleRejectPayment(payment._id)}>
                             Reject

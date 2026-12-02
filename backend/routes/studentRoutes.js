@@ -35,6 +35,8 @@ const ALLOWED_FOOD_PREFS = new Set(['Veg', 'Non-Veg', 'Jain', 'Eggetarian', ''])
 const ALLOWED_COMPLAINT_CATEGORIES = new Set(['maintenance', 'cleanliness', 'utilities', 'other']);
 const ALLOWED_COMPLAINT_PRIORITIES = new Set(['low', 'medium', 'high']);
 const ALLOWED_PAYMENT_MODES = new Set(['online', 'cash', '']);
+const ALLOWED_PAYMENT_PLANS = new Set(['custom', 'full_online', 'full_cash', 'half_split', 'half_fee', 'mess_only', 'rent_only']);
+const ALLOWED_HALF_MODES = new Set(['online', 'cash', 'split']);
 
 const cleanText = (val, maxLen = 150) => {
   if (val === undefined || val === null) return undefined;
@@ -304,7 +306,17 @@ router.get('/complaints', verifyToken, checkRole(['student']), async (req, res) 
  */
 router.post('/payment', verifyToken, checkRole(['student']), paymentSubmitLimiter, async (req, res) => {
   try {
-    const { month, messMode = '', rentMode = '', messTransactionId, messScreenshotUrl, rentTransactionId, rentScreenshotUrl } = req.body;
+    const {
+      month,
+      paymentPlan = 'custom',
+      halfMode = 'online',
+      messMode = '',
+      rentMode = '',
+      messTransactionId,
+      messScreenshotUrl,
+      rentTransactionId,
+      rentScreenshotUrl
+    } = req.body;
 
     const monthRegex = /^\d{4}-(0[1-9]|1[0-2])$/;
     if (!month || !monthRegex.test(month)) {
@@ -316,12 +328,14 @@ router.post('/payment', verifyToken, checkRole(['student']), paymentSubmitLimite
       return res.status(400).json({ message: 'Cannot submit payments for future months.' });
     }
 
+    if (!ALLOWED_PAYMENT_PLANS.has(paymentPlan)) {
+      return res.status(400).json({ message: 'Invalid payment plan specified.' });
+    }
     if (!ALLOWED_PAYMENT_MODES.has(messMode) || !ALLOWED_PAYMENT_MODES.has(rentMode)) {
       return res.status(400).json({ message: 'Invalid payment mode specified.' });
     }
-
-    if (!messMode && !rentMode) {
-      return res.status(400).json({ message: 'Please select payment mode for mess or rent.' });
+    if (paymentPlan === 'half_fee' && !ALLOWED_HALF_MODES.has(halfMode)) {
+      return res.status(400).json({ message: 'Invalid half-fee payment mode specified.' });
     }
 
     if (messScreenshotUrl) {
@@ -338,13 +352,6 @@ router.post('/payment', verifyToken, checkRole(['student']), paymentSubmitLimite
       }
     }
 
-    if (messMode === 'online' && !messTransactionId && !messScreenshotUrl) {
-      return res.status(400).json({ message: 'Transaction ID or screenshot is required for online mess payment.' });
-    }
-    if (rentMode === 'online' && !rentTransactionId && !rentScreenshotUrl) {
-      return res.status(400).json({ message: 'Transaction ID or screenshot is required for online rent payment.' });
-    }
-
     const student = await User.findById(req.user.userId);
     let room = null;
     if (student.roomNumber) {
@@ -353,30 +360,107 @@ router.post('/payment', verifyToken, checkRole(['student']), paymentSubmitLimite
     const roomId = room ? room._id : null;
 
     let payment = await Payment.findOne({ student: req.user.userId, month });
+    if (payment && payment.status === 'paid') {
+      return res.status(400).json({ message: 'Payment for this month has already been verified and paid.' });
+    }
+
     const penalty = payment ? (Number(payment.penaltyAmount) || 0) : 0;
-
-    // Server-authoritative fee calculation (never trust frontend amounts)
     const messFee = 5000;
-    const rentFee = (room?.rentAmount || 3500) + penalty;
-    const onlineAmount = (messMode === 'online' ? messFee : 0) + (rentMode === 'online' ? rentFee : 0);
-    const cashAmount = (messMode === 'cash' ? messFee : 0) + (rentMode === 'cash' ? rentFee : 0);
-    const hasScreenshot = Boolean(messScreenshotUrl || rentScreenshotUrl);
+    const baseRentFee = room?.rentAmount || 3500;
+    const fullBillBase = messFee + baseRentFee;
+    const fullBillTotal = fullBillBase + penalty;
 
+    const prevOnline = payment ? (Number(payment.onlineAmount) || 0) : 0;
+    const prevCash = payment ? (Number(payment.cashAmount) || 0) : 0;
+    const prevTotal = prevOnline + prevCash;
+    const remainingDue = Math.max(0, fullBillTotal - prevTotal);
+
+    let addOnline = 0;
+    let addCash = 0;
+    let requiresOnlineProof = false;
+
+    if (paymentPlan === 'full_online') {
+      addOnline = remainingDue;
+      requiresOnlineProof = true;
+    } else if (paymentPlan === 'full_cash') {
+      addCash = remainingDue;
+    } else if (paymentPlan === 'half_split') {
+      addOnline = Math.ceil(remainingDue / 2);
+      addCash = remainingDue - addOnline;
+      requiresOnlineProof = addOnline > 0;
+    } else if (paymentPlan === 'half_fee') {
+      const targetHalf = Math.min(remainingDue, Math.ceil(fullBillTotal / 2));
+      if (halfMode === 'online') {
+        addOnline = targetHalf;
+        requiresOnlineProof = true;
+      } else if (halfMode === 'cash') {
+        addCash = targetHalf;
+      } else {
+        addOnline = Math.ceil(targetHalf / 2);
+        addCash = targetHalf - addOnline;
+        requiresOnlineProof = addOnline > 0;
+      }
+    } else if (paymentPlan === 'mess_only') {
+      const amt = Math.min(remainingDue, messFee);
+      if (messMode === 'cash') addCash = amt;
+      else {
+        addOnline = amt;
+        requiresOnlineProof = true;
+      }
+    } else if (paymentPlan === 'rent_only') {
+      const amt = Math.min(remainingDue, baseRentFee + penalty);
+      if (rentMode === 'cash') addCash = amt;
+      else {
+        addOnline = amt;
+        requiresOnlineProof = true;
+      }
+    } else {
+      if (!messMode && !rentMode) {
+        return res.status(400).json({ message: 'Please select payment mode for mess or rent.' });
+      }
+      const rentWithPenalty = baseRentFee + penalty;
+      const rawOnline = (messMode === 'online' ? messFee : 0) + (rentMode === 'online' ? rentWithPenalty : 0);
+      const rawCash = (messMode === 'cash' ? messFee : 0) + (rentMode === 'cash' ? rentWithPenalty : 0);
+      if (rawOnline + rawCash > remainingDue && remainingDue > 0) {
+        addOnline = Math.min(rawOnline, remainingDue);
+        addCash = Math.min(rawCash, Math.max(0, remainingDue - addOnline));
+      } else {
+        addOnline = rawOnline;
+        addCash = rawCash;
+      }
+      if (messMode === 'online' && !messTransactionId && !messScreenshotUrl) {
+        return res.status(400).json({ message: 'Transaction ID or screenshot is required for online mess payment.' });
+      }
+      if (rentMode === 'online' && !rentTransactionId && !rentScreenshotUrl) {
+        return res.status(400).json({ message: 'Transaction ID or screenshot is required for online rent payment.' });
+      }
+    }
+
+    if (requiresOnlineProof && !messTransactionId && !messScreenshotUrl && !rentTransactionId && !rentScreenshotUrl) {
+      return res.status(400).json({ message: 'Transaction ID or screenshot proof is required for online payments.' });
+    }
+
+    if (addOnline + addCash <= 0) {
+      return res.status(400).json({ message: 'No remaining fee balance to pay for this month.' });
+    }
+
+    const nextOnline = prevOnline + addOnline;
+    const nextCash = prevCash + addCash;
     const cleanMessTx = cleanText(messTransactionId, 80);
     const cleanRentTx = cleanText(rentTransactionId, 80);
+    const nextMessShot = messScreenshotUrl || payment?.messScreenshotUrl || undefined;
+    const nextRentShot = rentScreenshotUrl || payment?.rentScreenshotUrl || undefined;
+    const hasScreenshot = Boolean(nextMessShot || nextRentShot || payment?.screenshotUrl);
 
     if (payment) {
-      if (payment.status === 'paid') {
-        return res.status(400).json({ message: 'Payment for this month has already been verified and paid.' });
-      }
       payment.status = 'pending_verification';
-      payment.messTransactionId = cleanMessTx;
-      payment.messScreenshotUrl = messScreenshotUrl || undefined;
-      payment.rentTransactionId = cleanRentTx;
-      payment.rentScreenshotUrl = rentScreenshotUrl || undefined;
-      payment.onlineAmount = onlineAmount;
-      payment.cashAmount = cashAmount;
-      payment.amount = onlineAmount + cashAmount;
+      if (cleanMessTx) payment.messTransactionId = cleanMessTx;
+      if (messScreenshotUrl) payment.messScreenshotUrl = messScreenshotUrl;
+      if (cleanRentTx) payment.rentTransactionId = cleanRentTx;
+      if (rentScreenshotUrl) payment.rentScreenshotUrl = rentScreenshotUrl;
+      payment.onlineAmount = nextOnline;
+      payment.cashAmount = nextCash;
+      payment.amount = fullBillBase;
       payment.hasScreenshot = hasScreenshot;
       await payment.save();
     } else {
@@ -386,12 +470,12 @@ router.post('/payment', verifyToken, checkRole(['student']), paymentSubmitLimite
         month,
         status: 'pending_verification',
         messTransactionId: cleanMessTx,
-        messScreenshotUrl: messScreenshotUrl || undefined,
+        messScreenshotUrl: nextMessShot,
         rentTransactionId: cleanRentTx,
-        rentScreenshotUrl: rentScreenshotUrl || undefined,
-        onlineAmount,
-        cashAmount,
-        amount: onlineAmount + cashAmount,
+        rentScreenshotUrl: nextRentShot,
+        onlineAmount: nextOnline,
+        cashAmount: nextCash,
+        amount: fullBillBase,
         hasScreenshot
       });
       await payment.save();
