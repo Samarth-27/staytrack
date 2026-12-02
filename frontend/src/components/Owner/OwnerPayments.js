@@ -12,11 +12,12 @@ import {
 } from '../../utils/paymentMonthlyReport';
 
 const API_URL = API_BASE_URL;
+const CURRENT_MONTH = new Date().toISOString().slice(0, 7);
 
 function OwnerPayments({ token }) {
   const [payments, setPayments] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [selectedMonth, setSelectedMonth] = useState('all');
+  const [selectedMonth, setSelectedMonth] = useState(CURRENT_MONTH);
   const [statusFilter, setStatusFilter] = useState('all');
   const [searchTerm, setSearchTerm] = useState('');
 
@@ -25,7 +26,12 @@ function OwnerPayments({ token }) {
       const response = await axios.get(`${API_URL}/owner/payments`, {
         headers: { Authorization: `Bearer ${token}` }
       });
-      setPayments(response.data || []);
+      const rows = response.data || [];
+      setPayments(rows);
+      if (rows.length > 0 && !rows.some((p) => p.month === CURRENT_MONTH)) {
+        const latest = [...new Set(rows.map((p) => p.month).filter(Boolean))].sort((a, b) => b.localeCompare(a))[0];
+        if (latest) setSelectedMonth(latest);
+      }
     } catch (error) {
       console.error('Error fetching payments:', error);
     } finally {
@@ -86,25 +92,25 @@ function OwnerPayments({ token }) {
   const paidCount = monthScopedPayments.filter((p) => p.status === 'paid').length;
   const paidAmount = paidCount * rentPerRecord;
   const pendingAmount = monthScopedPayments.filter((p) => isUnpaidStatus(p.status)).length * rentPerRecord;
-  const periodLabel = selectedMonth === 'all'
-    ? `Across ${monthlySummary.length} month${monthlySummary.length === 1 ? '' : 's'}`
+  const activeMonthTitle = selectedMonth === 'all'
+    ? 'All Months'
     : formatMonthLabel(selectedMonth);
 
   return (
     <div className="payments-container">
       <div className="summary-cards">
         <div className="card">
-          <h4>Total Rent Expected ({periodLabel})</h4>
+          <h4>{activeMonthTitle} Rent</h4>
           <p className="amount">₹{formatINR(totalAmount)}</p>
-          <span className="card-subtext">{monthScopedPayments.length} records</span>
+          <span className="card-subtext">{monthScopedPayments.length} students</span>
         </div>
         <div className="card paid">
-          <h4>Rent Received</h4>
+          <h4>Received ({activeMonthTitle})</h4>
           <p className="amount">₹{formatINR(paidAmount)}</p>
           <span className="card-subtext">{paidCount} paid</span>
         </div>
         <div className="card pending">
-          <h4>Rent Pending</h4>
+          <h4>Pending ({activeMonthTitle})</h4>
           <p className="amount">₹{formatINR(pendingAmount)}</p>
           <span className="card-subtext">{monthScopedPayments.length - paidCount} unpaid</span>
         </div>
