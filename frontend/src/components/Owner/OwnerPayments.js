@@ -1,84 +1,138 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import axios from 'axios';
 import { API_BASE_URL, viewProtectedScreenshot } from '../../api/config';
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
+import MonthlySummaryPanel from '../MonthlySummaryPanel';
+import {
+  buildMonthlyReport,
+  exportMonthlyPaymentPdf,
+  formatINR,
+  formatMonthLabel,
+  getOwnerRentAmount,
+  isUnpaidStatus
+} from '../../utils/paymentMonthlyReport';
 
 const API_URL = API_BASE_URL;
 
 function OwnerPayments({ token }) {
   const [payments, setPayments] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [filterStatus, setFilterStatus] = useState('all');
+  const [selectedMonth, setSelectedMonth] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [searchTerm, setSearchTerm] = useState('');
 
-  useEffect(() => {
-    fetchPayments();
-  }, []);
-
-  const fetchPayments = async () => {
+  const fetchPayments = useCallback(async () => {
     try {
       const response = await axios.get(`${API_URL}/owner/payments`, {
         headers: { Authorization: `Bearer ${token}` }
       });
-      setPayments(response.data);
+      setPayments(response.data || []);
     } catch (error) {
       console.error('Error fetching payments:', error);
     } finally {
       setLoading(false);
     }
-  };
+  }, [token]);
+
+  useEffect(() => {
+    fetchPayments();
+  }, [fetchPayments]);
+
+  const monthlySummary = useMemo(
+    () => buildMonthlyReport(payments, getOwnerRentAmount),
+    [payments]
+  );
+
+  const monthScopedPayments = useMemo(
+    () => (selectedMonth === 'all' ? payments : payments.filter((p) => p.month === selectedMonth)),
+    [payments, selectedMonth]
+  );
+
+  const filteredPayments = useMemo(() => {
+    const query = searchTerm.trim().toLowerCase();
+    return monthScopedPayments
+      .filter((p) => (statusFilter === 'all' ? true : p.status === statusFilter))
+      .filter((p) => (!query ? true : (p.student?.name || '').toLowerCase().includes(query)))
+      .sort((a, b) =>
+        (b.month || '').localeCompare(a.month || '') ||
+        (a.student?.name || '').localeCompare(b.student?.name || '')
+      );
+  }, [monthScopedPayments, statusFilter, searchTerm]);
 
   const downloadPDF = () => {
-    const doc = new jsPDF();
-    doc.text("Owner Room Rent Report", 14, 15);
-    
-    const tableData = filteredPayments.map(p => [
-      p.student?.name || 'Unknown',
-      `Room ${p.room?.roomNumber || 'Unassigned'}`,
-      p.month,
-      `Rs 3500`,
-      p.status,
-      p.paidDate ? new Date(p.paidDate).toLocaleDateString() : '-'
-    ]);
-
-    autoTable(doc, {
-      head: [['Student', 'Room', 'Month', 'Rent Amount', 'Status', 'Paid Date']],
-      body: tableData,
-      startY: 20
+    const suffix = selectedMonth === 'all' ? 'monthly-report' : selectedMonth;
+    exportMonthlyPaymentPdf({
+      docTitle: 'Owner Monthly Room Rent Report',
+      fileName: `owner-rent-payments-${suffix}.pdf`,
+      selectedMonth,
+      statusFilter,
+      monthlySummary,
+      filteredPayments,
+      detailHeaders: ['Student', 'Room', 'Month', 'Rent Amount', 'Status', 'Paid Date'],
+      detailRowMapper: (p) => [
+        p.student?.name || 'Unknown',
+        `Room ${p.room?.roomNumber || 'Unassigned'}`,
+        formatMonthLabel(p.month),
+        `Rs ${formatINR(getOwnerRentAmount())}`,
+        p.status === 'pending_verification' ? 'Reviewing' : p.status,
+        p.paidDate ? new Date(p.paidDate).toLocaleDateString() : '-'
+      ]
     });
-
-    doc.save('owner-rent-payments.pdf');
   };
 
-  const filteredPayments = filterStatus === 'all'
-    ? payments
-    : payments.filter(p => p.status === filterStatus);
-
-  const totalAmount = filteredPayments.length * 3500;
-  const paidAmount = filteredPayments.filter(p => p.status === 'paid').length * 3500;
-  const pendingAmount = filteredPayments.filter(p => p.status === 'pending' || p.status === 'pending_verification').length * 3500;
-
   if (loading) return <div className="loading">Loading payments...</div>;
+
+  const rentPerRecord = getOwnerRentAmount();
+  const totalAmount = monthScopedPayments.length * rentPerRecord;
+  const paidCount = monthScopedPayments.filter((p) => p.status === 'paid').length;
+  const paidAmount = paidCount * rentPerRecord;
+  const pendingAmount = monthScopedPayments.filter((p) => isUnpaidStatus(p.status)).length * rentPerRecord;
+  const periodLabel = selectedMonth === 'all'
+    ? `Across ${monthlySummary.length} month${monthlySummary.length === 1 ? '' : 's'}`
+    : formatMonthLabel(selectedMonth);
 
   return (
     <div className="payments-container">
       <div className="summary-cards">
-        <div className="card"><h4>Total Rent Expected</h4><p className="amount">₹{totalAmount}</p></div>
-        <div className="card paid"><h4>Rent Received</h4><p className="amount">₹{paidAmount}</p></div>
-        <div className="card pending"><h4>Rent Pending</h4><p className="amount">₹{pendingAmount}</p></div>
+        <div className="card">
+          <h4>Total Rent Expected ({periodLabel})</h4>
+          <p className="amount">₹{formatINR(totalAmount)}</p>
+          <span className="card-subtext">{monthScopedPayments.length} records</span>
+        </div>
+        <div className="card paid">
+          <h4>Rent Received</h4>
+          <p className="amount">₹{formatINR(paidAmount)}</p>
+          <span className="card-subtext">{paidCount} paid</span>
+        </div>
+        <div className="card pending">
+          <h4>Rent Pending</h4>
+          <p className="amount">₹{formatINR(pendingAmount)}</p>
+          <span className="card-subtext">{monthScopedPayments.length - paidCount} unpaid</span>
+        </div>
       </div>
 
-      <div style={{ margin: '15px 0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <button className="btn-primary" onClick={downloadPDF}>⬇️ Download PDF Report</button>
-        <div className="filter-section" style={{ marginBottom: 0 }}>
-          <label style={{ marginRight: '10px' }}>Filter by Status:</label>
-          <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} style={{ padding: '8px', borderRadius: '4px', border: '1px solid #ddd' }}>
-            <option value="all">All</option>
-            <option value="pending">Pending</option>
-            <option value="pending_verification">Reviewing</option>
-            <option value="paid">Paid</option>
-          </select>
-        </div>
+      <MonthlySummaryPanel
+        monthlySummary={monthlySummary}
+        selectedMonth={selectedMonth}
+        onSelectMonth={setSelectedMonth}
+        statusFilter={statusFilter}
+        onStatusChange={setStatusFilter}
+        searchTerm={searchTerm}
+        onSearchChange={setSearchTerm}
+        showChannelBreakdown={false}
+        actions={
+          <button type="button" className="btn-primary" onClick={downloadPDF}>
+            Download PDF Report
+          </button>
+        }
+      />
+
+      <div className="monthly-ledger-header">
+        <h3>
+          {selectedMonth === 'all'
+            ? 'All Monthly Rent Records'
+            : `${formatMonthLabel(selectedMonth)} — Rent Ledger`}
+          <span className="ledger-count"> ({filteredPayments.length})</span>
+        </h3>
       </div>
 
       <table className="data-table">
@@ -95,29 +149,36 @@ function OwnerPayments({ token }) {
         </thead>
         <tbody>
           {filteredPayments.length > 0 ? (
-            filteredPayments.map(payment => (
+            filteredPayments.map((payment) => (
               <tr key={payment._id}>
                 <td>{payment.student?.name || 'Unknown Student'}</td>
                 <td>Room {payment.room?.roomNumber || 'Unassigned'}</td>
-                <td>{payment.month}</td>
-                <td>₹3500</td>
-                <td><span className={`status ${payment.status}`}>{payment.status === 'pending_verification' ? 'Reviewing' : payment.status}</span></td>
+                <td>
+                  <div>{formatMonthLabel(payment.month)}</div>
+                  <div className="month-code-sub">{payment.month}</div>
+                </td>
+                <td>₹{formatINR(rentPerRecord)}</td>
+                <td>
+                  <span className={`status ${payment.status}`}>
+                    {payment.status === 'pending_verification' ? 'Reviewing' : payment.status}
+                  </span>
+                </td>
                 <td>{payment.paidDate ? new Date(payment.paidDate).toLocaleDateString() : '-'}</td>
                 <td>
                   {payment.hasScreenshot ? (
-                    <div style={{display:'flex', flexDirection:'column', gap:'4px', fontSize: '12px'}}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px' }}>
                       {(payment.hasRentScreenshot || payment.rentScreenshotUrl) && (
-                        <button type="button" onClick={() => viewProtectedScreenshot(payment._id, 'rent')} style={{ background: 'none', border: 'none', padding: 0, textAlign: 'left', cursor: 'pointer', color: '#3498db', display: 'flex', alignItems: 'center', gap: '4px', textDecoration: 'underline' }}>
-                          📄 View / Download
+                        <button type="button" onClick={() => viewProtectedScreenshot(payment._id, 'rent')} className="proof-link-btn">
+                          View / Download
                         </button>
                       )}
                       {(!payment.hasMessScreenshot && !payment.hasRentScreenshot && !payment.messScreenshotUrl && !payment.rentScreenshotUrl && (payment.hasLegacyScreenshot || payment.screenshotUrl)) && (
-                        <button type="button" onClick={() => viewProtectedScreenshot(payment._id)} style={{ background: 'none', border: 'none', padding: 0, textAlign: 'left', cursor: 'pointer', color: '#3498db', display: 'flex', alignItems: 'center', gap: '4px', textDecoration: 'underline' }}>
-                          📄 View / Download
+                        <button type="button" onClick={() => viewProtectedScreenshot(payment._id)} className="proof-link-btn">
+                          View / Download
                         </button>
                       )}
                       {!(payment.hasRentScreenshot || payment.rentScreenshotUrl) && (payment.hasMessScreenshot || payment.messScreenshotUrl) && !(payment.hasLegacyScreenshot || payment.screenshotUrl) && (
-                         <span style={{ color: '#888' }}>No rent proof</span>
+                        <span style={{ color: '#888' }}>No rent proof</span>
                       )}
                     </div>
                   ) : '-'}

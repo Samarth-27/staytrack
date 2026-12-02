@@ -1521,3 +1521,231 @@ a:hover {
 .ai-md-table tbody tr:last-child td {
   border-bottom: none;
 }
+
+/* ============ MONTHLY PAYMENT REPORTS ============ */
+.card-subtext {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.monthly-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-bottom: 24px;
+}
+
+.month-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.month-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-dim);
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.month-pill:hover {
+  border-color: var(--border-strong);
+  color: var(--text-main);
+}
+
+.month-pill.active {
+  background: #ffffff;
+  color: #000000;
+  border-color: #ffffff;
+  font-weight: 600;
+}
+
+.month-pill-badge {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.month-pill.active .month-pill-badge {
+  background: rgba(0, 0, 0, 0.12);
+  color: #000000;
+}
+
+.monthly-controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.monthly-filters,
+.monthly-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.monthly-search-input,
+.monthly-status-select {
+  padding: 9px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border-dim);
+  background: var(--bg-surface);
+  color: var(--text-main);
+  font-size: 13px;
+  outline: none;
+}
+
+.monthly-search-input:focus,
+.monthly-status-select:focus {
+  border-color: var(--border-strong);
+}
+
+.btn-ai-reminders {
+  background-color: #4361ee;
+  color: #ffffff;
+  border: none;
+  padding: 10px 16px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.2s;
+}
+
+.btn-ai-reminders:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.btn-ai-reminders:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.monthly-summary-section {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-dim);
+  border-radius: 10px;
+  padding: 18px 20px;
+  margin-bottom: 28px;
+}
+
+.monthly-summary-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.monthly-summary-header h3 {
+  margin: 0 0 4px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.monthly-summary-header p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.monthly-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.monthly-summary-table th,
+.monthly-summary-table td {
+  white-space: nowrap;
+}
+
+.monthly-row-clickable {
+  cursor: pointer;
+}
+
+.monthly-row-clickable:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.monthly-row-selected {
+  background: rgba(67, 97, 238, 0.14);
+  cursor: pointer;
+}
+
+.collection-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 110px;
+}
+
+.progress-bar-track {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.progress-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #34d399;
+}
+
+.monthly-ledger-header {
+  margin-bottom: 12px;
+}
+
+.monthly-ledger-header h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.ledger-count {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.month-code-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.proof-link-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  color: #60a5fa;
+  text-decoration: underline;
+  font-size: 12px;
+}
+
+.status.overdue {
+  color: #f87171;
+  border-color: rgba(248, 113, 113, 0.3);
+}
+
+.status.pending_verification {
+  color: #60a5fa;
+  border-color: rgba(96, 165, 250, 0.3);
+}
