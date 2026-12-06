@@ -227,13 +227,21 @@ function WardenPayments({ token }) {
         </div>
       )}
 
-      <div className="monthly-ledger-header">
-        <h3>
+      <div className="monthly-ledger-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+        <h3 style={{ margin: 0 }}>
           {selectedMonth === 'all'
             ? 'All Monthly Transactions'
             : `${formatMonthLabel(selectedMonth)} — Student Ledger`}
           <span className="ledger-count"> ({filteredPayments.length})</span>
         </h3>
+        <button
+          type="button"
+          className="btn-primary"
+          style={{ background: '#0f766e', borderColor: '#14b8a6', color: '#fff' }}
+          onClick={() => setShowReconcileModal(true)}
+        >
+          Reconcile Bank Statement (ML + UTR)
+        </button>
       </div>
 
       <table className="data-table">

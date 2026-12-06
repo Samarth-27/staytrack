@@ -22,6 +22,8 @@ function OwnerPayments({ token }) {
   const [statusFilter, setStatusFilter] = useState('all');
   const [searchTerm, setSearchTerm] = useState('');
   const [showReconcileModal, setShowReconcileModal] = useState(false);
+  const [migratingUtrs, setMigratingUtrs] = useState(false);
+  const [migrationBannerMsg, setMigrationBannerMsg] = useState('');
 
   const fetchPayments = useCallback(async () => {
     try {
@@ -66,6 +68,14 @@ function OwnerPayments({ token }) {
       );
   }, [monthScopedPayments, statusFilter, searchTerm]);
 
+  const legacyUtrCount = useMemo(
+    () => payments.filter((p) => {
+      const ids = [p.rentTransactionId, p.messTransactionId, p.transactionId].filter(Boolean);
+      return ids.some((id) => !/^\d{12}$/.test(String(id).trim()));
+    }).length,
+    [payments]
+  );
+
   const downloadPDF = () => {
     const suffix = selectedMonth === 'all' ? 'monthly-report' : selectedMonth;
     exportMonthlyPaymentPdf({
@@ -95,6 +105,24 @@ function OwnerPayments({ token }) {
   const paidAmount = paidCount * rentPerRecord;
   const pendingAmount = monthScopedPayments.filter((p) => isUnpaidStatus(p.status)).length * rentPerRecord;
   const duplicateRowsCount = monthScopedPayments.filter((p) => p.duplicateAlert?.isDuplicate).length;
+
+  const handleMigrateLegacyUtrs = async () => {
+    setMigratingUtrs(true);
+    setMigrationBannerMsg('');
+    try {
+      const res = await axios.post(
+        `${API_URL}/reconcile/migrate-legacy-utrs`,
+        { dryRun: false },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      setMigrationBannerMsg(res.data?.message || 'Legacy UTR numbers converted to 12-digit format.');
+      await fetchPayments();
+    } catch (err) {
+      setMigrationBannerMsg(err.response?.data?.message || err.message || 'Failed to convert legacy UTR numbers.');
+    } finally {
+      setMigratingUtrs(false);
+    }
+  };
   const activeMonthTitle = selectedMonth === 'all'
     ? 'All Months'
     : formatMonthLabel(selectedMonth);
@@ -162,13 +190,70 @@ function OwnerPayments({ token }) {
         </div>
       )}
 
-      <div className="monthly-ledger-header">
-        <h3>
+      {migrationBannerMsg && (
+        <div
+          style={{
+            marginBottom: '14px',
+            padding: '10px 14px',
+            borderRadius: '8px',
+            background: 'rgba(16, 185, 129, 0.14)',
+            border: '1px solid rgba(52, 211, 153, 0.4)',
+            color: '#34d399',
+            fontSize: '13px',
+            fontWeight: 600
+          }}
+        >
+          {migrationBannerMsg}
+        </div>
+      )}
+
+      {legacyUtrCount > 0 && (
+        <div
+          style={{
+            marginBottom: '14px',
+            padding: '12px 16px',
+            borderRadius: '8px',
+            background: 'rgba(56, 189, 248, 0.10)',
+            border: '1px solid rgba(56, 189, 248, 0.35)',
+            color: '#bae6fd',
+            fontSize: '13px',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '12px',
+            flexWrap: 'wrap'
+          }}
+        >
+          <span>
+            <strong>Legacy Database UTRs Detected:</strong> {legacyUtrCount} payment record(s) still show placeholder IDs (e.g. <code>UPI-RNT-...</code>) instead of 12-digit UTR numbers.
+          </span>
+          <button
+            type="button"
+            className="btn-primary"
+            style={{ background: '#0284c7', borderColor: '#38bdf8', color: '#fff', fontSize: '12px', padding: '6px 12px' }}
+            onClick={handleMigrateLegacyUtrs}
+            disabled={migratingUtrs}
+          >
+            {migratingUtrs ? 'Converting DB UTRs...' : `Convert ${legacyUtrCount} DB UTRs to 12-Digit`}
+          </button>
+        </div>
+      )}
+
+      <div className="monthly-ledger-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+        <h3 style={{ margin: 0 }}>
           {selectedMonth === 'all'
             ? 'All Monthly Rent Records'
             : `${formatMonthLabel(selectedMonth)} — Rent Ledger`}
           <span className="ledger-count"> ({filteredPayments.length})</span>
         </h3>
+        <button
+          type="button"
+          className="btn-primary"
+          style={{ background: '#0f766e', borderColor: '#14b8a6', color: '#fff' }}
+          onClick={() => setShowReconcileModal(true)}
+        >
+          Reconcile Bank Statement (ML + UTR)
+        </button>
       </div>
 
       <table className="data-table">
