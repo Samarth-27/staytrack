@@ -8,7 +8,9 @@ require('dotenv').config();
 
 // Import Models & Security Helpers
 const User = require('./models/User');
+const Payment = require('./models/Payment');
 const { sanitizeRequest } = require('./middleware/security');
+const { migrateLegacyUtrs } = require('./utils/utrMigrator');
 
 // Import Routes
 const authRoutes = require('./routes/authRoutes');
@@ -215,6 +217,16 @@ if (require.main === module) {
     .then(async () => {
       console.log('✅ Database connected successfully');
       await autoSeedUsers();
+
+      // One-time idempotent migration: convert any legacy placeholder UTRs (UPI-RNT-...) to 12-digit NPCI UTRs
+      try {
+        const utrMig = await migrateLegacyUtrs(Payment, { dryRun: false });
+        if (utrMig.modifiedCount > 0) {
+          console.log(`✅ Migrated ${utrMig.modifiedCount} legacy payment UTR record(s) to 12-digit NPCI format.`);
+        }
+      } catch (migErr) {
+        console.error('⚠️ Startup legacy UTR migration skipped:', migErr.message);
+      }
 
       app.listen(PORT, () => {
         console.log(`🏢 StayTrack Backend running securely on port ${PORT} (${isProd ? 'production' : 'development'})`);

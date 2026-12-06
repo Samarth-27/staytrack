@@ -16,6 +16,7 @@ const { sendSafeError } = require('../middleware/security');
 const { createCaptchaChallenge, verifyCaptchaChallenge } = require('../utils/captchaService');
 const { logAuditAction } = require('../utils/auditLogger');
 const { invalidateCacheKeys } = require('../utils/cacheService');
+const { toDeterministic12DigitUtr } = require('../utils/utrMigrator');
 
 const router = express.Router();
 
@@ -649,6 +650,9 @@ router.post('/populate-indian-students', maintenanceLimiter, verifyToken, checkR
       const isPaid = (i % 3 !== 2); // ~67% paid, 33% pending
       if (isPaid) {
         paidCount++;
+        const paidDt = new Date(`2026-11-0${(i % 5) + 2}T10:30:00Z`);
+        const rentUtr = toDeterministic12DigitUtr(`UPI-RNT-${item.room}${item.suffix.toUpperCase()}`, { month: '2026-11', paidDate: paidDt });
+        const messUtr = toDeterministic12DigitUtr(`UPI-MSS-${item.room}${item.suffix.toUpperCase()}`, { month: '2026-11', paidDate: paidDt });
         const payRecord = new Payment({
           student: student._id,
           room: targetRoom ? targetRoom._id : null,
@@ -659,9 +663,11 @@ router.post('/populate-indian-students', maintenanceLimiter, verifyToken, checkR
           month: '2026-11',
           status: 'paid',
           hasScreenshot: true,
-          rentTransactionId: `UPI-RNT-${item.room}${item.suffix.toUpperCase()}`,
-          messTransactionId: `UPI-MSS-${item.room}${item.suffix.toUpperCase()}`,
-          paidDate: new Date(`2026-11-0${(i % 5) + 2}T10:30:00Z`),
+          rentTransactionId: rentUtr,
+          messTransactionId: messUtr,
+          normalizedUtrs: [rentUtr, messUtr].filter(Boolean),
+          paymentDateTime: paidDt,
+          paidDate: paidDt,
           dueDate: new Date('2026-11-10T23:59:59Z')
         });
         await payRecord.save();
