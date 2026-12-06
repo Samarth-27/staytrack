@@ -6,6 +6,20 @@ import { formatINR, getRecordedPaidAmount, getWardenPaymentAmount } from '../../
 
 const API_URL = API_BASE_URL;
 
+// Extract YYYY-MM-DDTHH:MM automatically from PhonePe TYYMMDDHHMMSS... IDs
+function extractPhonePeDateTimeLocal(rawId) {
+  if (!rawId || typeof rawId !== 'string') return '';
+  const m = rawId.trim().toUpperCase().match(/^T(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})/);
+  if (!m) return '';
+  const yr = 2000 + Number(m[1]);
+  const mo = Number(m[2]);
+  const dy = Number(m[3]);
+  const hr = Number(m[4]);
+  const mn = Number(m[5]);
+  if (mo < 1 || mo > 12 || dy < 1 || dy > 31 || hr > 23 || mn > 59) return '';
+  return `${yr}-${String(mo).padStart(2, '0')}-${String(dy).padStart(2, '0')}T${String(hr).padStart(2, '0')}:${String(mn).padStart(2, '0')}`;
+}
+
 const PAYMENT_PLANS = [
   { id: 'full_online', title: 'Full Online (With Proofs)', desc: 'Pay full remaining fee via UPI/Online + upload proof' },
   { id: 'full_cash', title: 'Full Cash (Offline)', desc: 'Pay full remaining fee in cash to the Warden' },
@@ -430,12 +444,20 @@ function StudentPayments({ token, user }) {
               </h4>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px' }}>
                 <div className="form-group">
-                  <label>Transaction / UTR ID</label>
+                  <label>UTR (12-digit) or PhonePe / UPI Transaction ID</label>
                   <input
                     type="text"
                     value={form.messTransactionId}
-                    onChange={(e) => setForm({ ...form, messTransactionId: e.target.value })}
-                    placeholder="E.g., 633919472816 (12-digit UPI UTR)"
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const autoDt = !form.paymentDateTime ? extractPhonePeDateTimeLocal(val) : '';
+                      setForm({
+                        ...form,
+                        messTransactionId: val,
+                        ...(autoDt ? { paymentDateTime: autoDt } : {})
+                      });
+                    }}
+                    placeholder="E.g., 129847314443 or T2612051007435004893394"
                     minLength={6}
                     maxLength={35}
                     required={paymentPlan !== 'custom' || messMode === 'online'}
@@ -464,12 +486,20 @@ function StudentPayments({ token, user }) {
               <h4 style={{ marginBottom: '14px', color: 'var(--info)' }}>Room Rent - Online Proof</h4>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px' }}>
                 <div className="form-group">
-                  <label>Rent Transaction / UTR ID</label>
+                  <label>Rent UTR (12-digit) or PhonePe / UPI Transaction ID</label>
                   <input
                     type="text"
                     value={form.rentTransactionId}
-                    onChange={(e) => setForm({ ...form, rentTransactionId: e.target.value })}
-                    placeholder="E.g., 633920581943 (12-digit UPI UTR)"
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const autoDt = !form.paymentDateTime ? extractPhonePeDateTimeLocal(val) : '';
+                      setForm({
+                        ...form,
+                        rentTransactionId: val,
+                        ...(autoDt ? { paymentDateTime: autoDt } : {})
+                      });
+                    }}
+                    placeholder="E.g., 862872974601 or T2612051006167479637931"
                     minLength={6}
                     maxLength={35}
                     required={paymentPlan === 'custom' && rentMode === 'online'}

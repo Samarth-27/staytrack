@@ -4,6 +4,7 @@ const { verifyToken, checkRole } = require('../middleware/auth');
 const { isValidObjectId, sendSafeError } = require('../middleware/security');
 const { logAuditAction } = require('../utils/auditLogger');
 const Payment = require('../models/Payment');
+const AuditLog = require('../models/AuditLog');
 const { formatPaymentsForClient } = require('../utils/helpers');
 const { invalidateCacheKeys } = require('../utils/cacheService');
 const {
@@ -11,8 +12,53 @@ const {
   reconcilePaymentsAgainstStatement
 } = require('../utils/bankReconciler');
 const { extractStatementTextFromUpload } = require('../utils/statementFileParser');
+const {
+  getOrTrainPaymentModel,
+  trainPaymentModelFromDb,
+  summarizeModelForClient
+} = require('../utils/paymentMlModel');
 
 const router = express.Router();
+
+/**
+ * GET ACTIVE ML PAYMENT VERIFICATION MODEL METRICS & FEATURE WEIGHTS
+ */
+router.get('/ml-status', verifyToken, checkRole(['warden', 'owner']), async (req, res) => {
+  try {
+    const model = await getOrTrainPaymentModel(Payment, AuditLog);
+    res.json({ mlModel: summarizeModelForClient(model) });
+  } catch (error) {
+    return sendSafeError(res, error, 'Error loading ML payment verification model.');
+  }
+});
+
+/**
+ * RETRAIN ML PAYMENT VERIFICATION MODEL ON HISTORICAL PAYMENTS & DUPLICATE FLAGS
+ */
+router.post('/train', verifyToken, checkRole(['warden', 'owner']), async (req, res) => {
+  try {
+    const trainedModel = await trainPaymentModelFromDb(Payment, AuditLog);
+    await logAuditAction({
+      req,
+      action: 'ML_PAYMENT_MODEL_TRAINED',
+      targetType: 'MlModelState',
+      targetId: req.user.userId,
+      details: {
+        version: trainedModel.version,
+        accuracy: trainedModel.metrics?.accuracy,
+        f1Score: trainedModel.metrics?.f1Score,
+        trainSamples: trainedModel.metrics?.trainSamples,
+        realDbSamples: trainedModel.metrics?.realDbSamples
+      }
+    });
+    res.json({
+      message: `ML verification model v${trainedModel.version} trained (${trainedModel.metrics?.accuracy}% accuracy on ${trainedModel.metrics?.trainSamples} samples).`,
+      mlModel: summarizeModelForClient(trainedModel)
+    });
+  } catch (error) {
+    return sendSafeError(res, error, 'Error training ML payment verification model.');
+  }
+});
 
 /**
  * PREVIEW BANK STATEMENT RECONCILIATION
@@ -62,11 +108,13 @@ router.post('/preview', verifyToken, checkRole(['warden', 'owner']), async (req,
       .sort({ createdAt: -1 })
       .lean();
 
-    const report = reconcilePaymentsAgainstStatement(pendingPayments, parsed.transactions);
+    const mlModel = await getOrTrainPaymentModel(Payment, AuditLog);
+    const report = reconcilePaymentsAgainstStatement(pendingPayments, parsed.transactions, { mlModel });
 
     res.json({
       detectedFormat: extracted.format,
       headersDetected: parsed.headersDetected,
+      mlModel: summarizeModelForClient(mlModel),
       ...report
     });
   } catch (error) {
@@ -90,7 +138,7 @@ router.post('/confirm', verifyToken, checkRole(['warden', 'owner']), async (req,
     const skipped = [];
 
     for (const item of matches.slice(0, 200)) {
-      const { paymentId, matchedAmount, bankUtr, bankDate, bankNarration, matchType } = item || {};
+      const { paymentId, matchedAmount, bankUtr, bankDate, bankNarration, matchType, mlScore, mlDecision } = item || {};
       if (!isValidObjectId(paymentId)) {
         skipped.push({ paymentId, reason: 'Invalid payment ID' });
         continue;
@@ -138,6 +186,13 @@ router.post('/confirm', verifyToken, checkRole(['warden', 'owner']), async (req,
         verifiedAt: new Date(),
         verifiedBy: req.user.userId
       };
+      if (mlScore !== undefined) {
+        payment.mlVerification = {
+          score: Number(mlScore),
+          decision: String(mlDecision || 'AUTO_APPROVE').slice(0, 40),
+          scoredAt: new Date()
+        };
+      }
 
       await payment.save();
       verifiedIds.push(String(payment._id));

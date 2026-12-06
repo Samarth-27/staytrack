@@ -66,11 +66,42 @@ const paymentSchema = new mongoose.Schema({
   // OCR AI Data
   ocrDetails: {
     utr: { type: String },
+    appTransactionId: { type: String },
     extractedAmount: { type: Number },
     bankName: { type: String },
+    paidTo: { type: String },
+    bankingName: { type: String },
+    upiId: { type: String },
+    debitedFrom: { type: String },
     date: { type: Date },
     verifiedByAI: { type: Boolean, default: false },
-    confidenceScore: { type: Number }
+    confidenceScore: { type: Number },
+    messOcr: {
+      utr: { type: String },
+      appTransactionId: { type: String },
+      extractedAmount: { type: Number },
+      paidTo: { type: String },
+      bankingName: { type: String },
+      date: { type: Date },
+      confidenceScore: { type: Number }
+    },
+    rentOcr: {
+      utr: { type: String },
+      appTransactionId: { type: String },
+      extractedAmount: { type: Number },
+      paidTo: { type: String },
+      bankingName: { type: String },
+      date: { type: Date },
+      confidenceScore: { type: Number }
+    }
+  },
+
+  // ML Verification Audit Score
+  mlVerification: {
+    score: { type: Number },
+    decision: { type: String },
+    modelVersion: { type: Number },
+    scoredAt: { type: Date }
   },
 
   // Tracking

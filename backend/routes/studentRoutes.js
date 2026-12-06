@@ -25,6 +25,7 @@ const {
   computeDataUriSha256,
   detectDuplicateProof
 } = require('../utils/bankReconciler');
+const { decodeUpiTxnTimestamp } = require('../utils/paymentMlModel');
 
 const router = express.Router();
 
@@ -485,6 +486,9 @@ router.post('/payment', verifyToken, checkRole(['student']), paymentSubmitLimite
         return res.status(400).json({ message: 'Payment date/time cannot be in the future.' });
       }
       parsedPaymentDateTime = candidateDt;
+    } else {
+      // Auto-decode timestamp from PhonePe TYYMMDDHHMMSS... IDs when manual datetime is omitted
+      parsedPaymentDateTime = decodeUpiTxnTimestamp(cleanMessTx) || decodeUpiTxnTimestamp(cleanRentTx) || parsedPaymentDateTime;
     }
 
     // Compute normalized UTRs and proof digests for duplicate / friend-receipt detection
@@ -579,10 +583,14 @@ router.post('/payment', verifyToken, checkRole(['student']), paymentSubmitLimite
       });
     }
 
-    const ocrUrl = messScreenshotUrl || rentScreenshotUrl;
-    if (ocrUrl) {
+    if (messScreenshotUrl || rentScreenshotUrl) {
       const processReceiptOCR = require('../utils/aiOcrService');
-      processReceiptOCR(payment._id, ocrUrl).catch(err => console.error('AI OCR trigger error:', err));
+      if (messScreenshotUrl) {
+        processReceiptOCR(payment._id, 'mess', messScreenshotUrl).catch(err => console.error('AI OCR (mess) trigger error:', err));
+      }
+      if (rentScreenshotUrl) {
+        processReceiptOCR(payment._id, 'rent', rentScreenshotUrl).catch(err => console.error('AI OCR (rent) trigger error:', err));
+      }
     }
 
     await invalidateCacheKeys('owner:dashboard', 'reports:payments', 'reports:revenue', 'ai:predictions');

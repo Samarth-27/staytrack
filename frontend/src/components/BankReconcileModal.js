@@ -1,11 +1,12 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import { API_BASE_URL } from '../api/config';
 import { formatINR, formatMonthLabel } from '../utils/paymentMonthlyReport';
 
 /**
  * Shared Bank Statement Auto-Reconciliation Modal used by both Warden and Owner portals.
- * Accepts uploaded CSV/TSV/text statements (or pasted Excel rows), matches UTR + Amount + Date/Time,
+ * Accepts uploaded PDF, Excel (.xlsx/.xls), CSV, TSV, or TXT statements, matches single or split
+ * PhonePe/UPI transactions against pending student payments using an L2 Logistic Regression ML verifier,
  * quarantines duplicate/friend receipts, and batch-verifies safe matches.
  */
 function BankReconcileModal({ isOpen, onClose, token, selectedMonth, onReconciled }) {
@@ -14,12 +15,50 @@ function BankReconcileModal({ isOpen, onClose, token, selectedMonth, onReconcile
   const [fileName, setFileName] = useState('');
   const [analyzing, setAnalyzing] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [trainingMl, setTrainingMl] = useState(false);
+  const [mlModel, setMlModel] = useState(null);
   const [error, setError] = useState('');
   const [report, setReport] = useState(null);
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [resultMsg, setResultMsg] = useState('');
 
+  const fetchMlStatus = useCallback(async () => {
+    if (!token) return;
+    try {
+      const res = await axios.get(`${API_BASE_URL}/reconcile/ml-status`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.data?.mlModel) setMlModel(res.data.mlModel);
+    } catch (_) {
+      // Non-fatal UI enrichment
+    }
+  }, [token]);
+
+  useEffect(() => {
+    if (isOpen) {
+      fetchMlStatus();
+    }
+  }, [isOpen, fetchMlStatus]);
+
   if (!isOpen) return null;
+
+  const handleTrainMl = async () => {
+    setTrainingMl(true);
+    setError('');
+    try {
+      const res = await axios.post(
+        `${API_BASE_URL}/reconcile/train`,
+        {},
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      if (res.data?.mlModel) setMlModel(res.data.mlModel);
+      if (res.data?.message) setResultMsg(res.data.message);
+    } catch (err) {
+      setError(err.response?.data?.message || err.message || 'Failed to train ML verification model.');
+    } finally {
+      setTrainingMl(false);
+    }
+  };
 
   const handleFileChange = (e) => {
     const file = e.target.files?.[0];
@@ -72,6 +111,7 @@ function BankReconcileModal({ isOpen, onClose, token, selectedMonth, onReconcile
       );
       const data = res.data;
       setReport(data);
+      if (data?.mlModel) setMlModel(data.mlModel);
       const preSelected = new Set((data.verifiedMatches || []).map((m) => m.paymentId));
       setSelectedIds(preSelected);
     } catch (err) {
@@ -101,7 +141,9 @@ function BankReconcileModal({ isOpen, onClose, token, selectedMonth, onReconcile
         bankUtr: m.bankUtr,
         bankDate: m.bankDate,
         bankNarration: m.bankNarration,
-        matchType: m.matchType
+        matchType: m.matchType,
+        mlScore: m.mlScore,
+        mlDecision: m.mlDecision
       }));
 
     if (matchesToConfirm.length === 0) return;
@@ -192,6 +234,28 @@ function BankReconcileModal({ isOpen, onClose, token, selectedMonth, onReconcile
             Close
           </button>
         </div>
+
+        {/* ML Model Status & Retrain Controls */}
+        {mlModel && (
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', background: '#0b1116', border: '1px solid rgba(56, 189, 248, 0.3)', borderRadius: '10px', padding: '10px 14px', marginBottom: '14px', fontSize: '12px' }}>
+            <div>
+              <strong style={{ color: '#38bdf8' }}>ML Payment Verifier ({mlModel.algorithm} · v{mlModel.version})</strong>
+              <span style={{ color: '#a1a1aa', marginLeft: '10px' }}>
+                Accuracy: <strong style={{ color: '#34d399' }}>{mlModel.metrics?.accuracy || 0}%</strong>
+                {' · '}F1: <strong style={{ color: '#34d399' }}>{mlModel.metrics?.f1Score || 0}%</strong>
+                {' · '}Samples: <strong>{mlModel.metrics?.trainSamples || 0}</strong> ({mlModel.metrics?.realDbSamples || 0} from Hostel DB)
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleTrainMl}
+              disabled={trainingMl}
+              style={{ background: '#0c4a6e', border: '1px solid #0284c7', color: '#e0f2fe', borderRadius: '6px', padding: '5px 11px', fontSize: '12px', fontWeight: 600, cursor: 'pointer' }}
+            >
+              {trainingMl ? 'Training ML Model...' : 'Retrain ML Model'}
+            </button>
+          </div>
+        )}
 
         {/* Statement Input Section */}
         <div style={{ background: '#050505', border: '1px solid #262626', borderRadius: '10px', padding: '16px', marginBottom: '18px' }}>
@@ -317,7 +381,7 @@ function BankReconcileModal({ isOpen, onClose, token, selectedMonth, onReconcile
                         <th>Submitted UTR &amp; Time</th>
                         <th>Bank Narration &amp; UTR</th>
                         <th>Claimed / Bank</th>
-                        <th>Match Confidence</th>
+                        <th>ML Score &amp; Match</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -363,8 +427,20 @@ function BankReconcileModal({ isOpen, onClose, token, selectedMonth, onReconcile
                                 color: m.tier === 'verified' ? '#34d399' : '#60a5fa'
                               }}
                             >
-                              {m.tier === 'verified' ? `Exact UTR (${m.confidence}%)` : `Probable (${m.confidence}%)`}
+                              {m.mlScore !== undefined
+                                ? `ML ${m.mlScore}% · ${m.mlDecision === 'AUTO_APPROVE' ? 'Auto-Approve' : m.mlDecision === 'HIGH_RISK_FLAG' ? 'Risk' : 'Review'}`
+                                : (m.tier === 'verified' ? `Exact UTR (${m.confidence}%)` : `Probable (${m.confidence}%)`)}
                             </span>
+                            {m.splitCount > 1 && (
+                              <div style={{ fontSize: '10px', color: '#34d399', marginTop: '3px', fontWeight: 600 }}>
+                                Combined {m.splitCount} Split Receipts
+                              </div>
+                            )}
+                            {(m.topSignals || []).length > 0 && (
+                              <div style={{ fontSize: '10px', color: '#a1a1aa', marginTop: '3px' }}>
+                                {m.topSignals.slice(0, 2).map((s) => `${s.direction === 'risk' ? '!' : '+'} ${s.label}`).join(' · ')}
+                              </div>
+                            )}
                             {m.reason && <div style={{ fontSize: '11px', color: '#a1a1aa', marginTop: '3px' }}>{m.reason}</div>}
                           </td>
                         </tr>

@@ -1,5 +1,11 @@
 // backend/utils/bankReconciler.js
 const crypto = require('crypto');
+const {
+  decodeUpiTxnTimestamp,
+  scoreUtrPlausibility,
+  getBaselineModelSync,
+  scorePaymentWithMl
+} = require('./paymentMlModel');
 
 const MONTH_ABBR = {
   jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5,
@@ -537,6 +543,11 @@ function getPaymentUtrs(payment) {
     payment.rentTransactionId,
     payment.transactionId,
     payment.ocrDetails?.utr,
+    payment.ocrDetails?.appTransactionId,
+    payment.ocrDetails?.messOcr?.utr,
+    payment.ocrDetails?.messOcr?.appTransactionId,
+    payment.ocrDetails?.rentOcr?.utr,
+    payment.ocrDetails?.rentOcr?.appTransactionId,
     ...(payment.normalizedUtrs || [])
   ].filter(Boolean);
 
@@ -551,12 +562,81 @@ function getPaymentUtrs(payment) {
   return Array.from(tokens);
 }
 
+function computeNameOverlapScore(studentName, narration) {
+  const tokens = String(studentName || '')
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((w) => w.length >= 3);
+  if (tokens.length === 0 || !narration) return 0;
+  const lowerNarr = narration.toLowerCase();
+  const hits = tokens.filter((t) => lowerNarr.includes(t)).length;
+  return Number((hits / tokens.length).toFixed(3));
+}
+
+function buildMlFeatures({
+  utrExactMatch = 0,
+  studentUtrs = [],
+  expectedOnline = 8500,
+  bankAmount = 0,
+  timeDeltaHours = null,
+  studentName = '',
+  bankNarration = '',
+  payment = {},
+  splitMatchedCount = 0,
+  hasDuplicate = false
+}) {
+  const utrPlausibility = scoreUtrPlausibility([
+    payment.messTransactionId,
+    payment.rentTransactionId,
+    payment.transactionId,
+    payment.ocrDetails?.utr,
+    payment.ocrDetails?.appTransactionId,
+    ...studentUtrs
+  ]);
+
+  const amountMatchScore = expectedOnline > 0 && bankAmount > 0
+    ? Math.exp(-Math.abs(bankAmount - expectedOnline) / Math.max(expectedOnline, 1))
+    : 0;
+
+  const timeProximityScore = timeDeltaHours !== null && timeDeltaHours !== undefined
+    ? Math.exp(-Math.min(Math.abs(timeDeltaHours), 168) / 24)
+    : 0.5;
+
+  const nameOverlapScore = computeNameOverlapScore(studentName, bankNarration);
+
+  let ocrAgreementScore = 0.45;
+  if (payment.ocrDetails?.utr || payment.ocrDetails?.appTransactionId || payment.ocrDetails?.confidenceScore) {
+    const baseConf = Math.min(1, Math.max(0.4, (Number(payment.ocrDetails?.confidenceScore) || 80) / 100));
+    const ocrAmt = Number(payment.ocrDetails?.extractedAmount) || 0;
+    const ocrAmtMatch = ocrAmt > 0 && expectedOnline > 0 && Math.abs(ocrAmt - expectedOnline) <= 50 ? 0.1 : 0;
+    ocrAgreementScore = Math.min(1, Number((baseConf * 0.9 + ocrAmtMatch).toFixed(3)));
+  }
+
+  const submittedChannels = [payment.messTransactionId, payment.rentTransactionId].filter(Boolean).length || (studentUtrs.length > 0 ? 1 : 0);
+  const splitCoverageScore = submittedChannels > 0
+    ? Math.min(1, Number((splitMatchedCount / submittedChannels).toFixed(3)))
+    : (splitMatchedCount > 0 ? 1 : 0);
+
+  return [
+    utrExactMatch,
+    utrPlausibility,
+    Number(amountMatchScore.toFixed(4)),
+    Number(timeProximityScore.toFixed(4)),
+    nameOverlapScore,
+    ocrAgreementScore,
+    splitCoverageScore,
+    hasDuplicate ? 1 : 0
+  ];
+}
+
 /**
  * Match pending/reviewing student payments against parsed bank credit transactions.
- * Pass 1 processes quarantined duplicates and Exact UTR matches so probable name/date matching
- * never steals a bank row belonging to an exact-UTR student.
+ * Pass 1 processes quarantined duplicates and Exact UTR matches (including split Mess+Rent transfers)
+ * so probable name/date matching never steals a bank row belonging to an exact-UTR student.
+ * Evaluates every candidate with the ML verification model.
  */
-function reconcilePaymentsAgainstStatement(payments, bankTransactions) {
+function reconcilePaymentsAgainstStatement(payments, bankTransactions, options = {}) {
+  const mlModel = options.mlModel || getBaselineModelSync();
   const verifiedMatches = [];
   const probableMatches = [];
   const amountMismatches = [];
@@ -573,10 +653,24 @@ function reconcilePaymentsAgainstStatement(payments, bankTransactions) {
     const roomNumber = payment.room?.roomNumber || payment.student?.roomNumber || 'N/A';
     const studentUtrs = getPaymentUtrs(payment);
     const expectedOnline = getExpectedOnlineAmount(payment);
-    const submittedDt = payment.paymentDateTime || payment.ocrDetails?.date || payment.submittedAt || null;
+    const decodedTxnDt = decodeUpiTxnTimestamp(payment.messTransactionId)
+      || decodeUpiTxnTimestamp(payment.rentTransactionId)
+      || decodeUpiTxnTimestamp(payment.transactionId)
+      || decodeUpiTxnTimestamp(payment.ocrDetails?.appTransactionId);
+    const submittedDt = payment.paymentDateTime || payment.ocrDetails?.date || decodedTxnDt || payment.submittedAt || null;
 
     // 1. Quarantine any payment already flagged as duplicate / friend receipt
     if (payment.duplicateAlert?.isDuplicate) {
+      const ml = scorePaymentWithMl(mlModel, buildMlFeatures({
+        utrExactMatch: 0,
+        studentUtrs,
+        expectedOnline,
+        bankAmount: expectedOnline,
+        studentName,
+        payment,
+        splitMatchedCount: 0,
+        hasDuplicate: true
+      }));
       duplicateAlerts.push({
         paymentId: String(payment._id),
         studentName,
@@ -588,7 +682,8 @@ function reconcilePaymentsAgainstStatement(payments, bankTransactions) {
         paymentDateTime: submittedDt,
         reasons: payment.duplicateAlert.reasons || ['Duplicate transaction / screenshot detected'],
         matchedStudentName: payment.duplicateAlert.matchedStudentName || '',
-        matchedMonth: payment.duplicateAlert.matchedMonth || ''
+        matchedMonth: payment.duplicateAlert.matchedMonth || '',
+        ...ml
       });
       continue;
     }
@@ -599,12 +694,13 @@ function reconcilePaymentsAgainstStatement(payments, bankTransactions) {
       continue;
     }
 
-    // 2. Search for exact UTR hit across bank credit rows
-    let matchedBankRow = null;
-    let matchedUtrStr = '';
+    // 2. Collect ALL exact UTR hits across bank credit rows (supports single OR split Mess+Rent payments)
+    const matchedEntries = [];
+    const matchedRowIndexes = new Set();
 
     if (studentUtrs.length > 0) {
       for (const tx of bankTransactions) {
+        if (matchedRowIndexes.has(tx.rowIndex)) continue;
         const bankSet = new Set(tx.utrTokens || []);
         if (tx.utr) bankSet.add(normalizeUtr(tx.utr));
 
@@ -619,16 +715,27 @@ function reconcilePaymentsAgainstStatement(payments, bankTransactions) {
         });
 
         if (hit) {
-          matchedBankRow = tx;
-          matchedUtrStr = hit;
-          break;
+          matchedEntries.push({ tx, matchedUtrStr: hit });
+          matchedRowIndexes.add(tx.rowIndex);
         }
       }
     }
 
-    if (matchedBankRow) {
-      if (usedBankRows.has(matchedBankRow.rowIndex)) {
-        const priorStudent = claimedBankUtrs.get(matchedBankRow.rowIndex);
+    if (matchedEntries.length > 0) {
+      const collidedEntry = matchedEntries.find((e) => usedBankRows.has(e.tx.rowIndex));
+      if (collidedEntry) {
+        const priorStudent = claimedBankUtrs.get(collidedEntry.tx.rowIndex);
+        const ml = scorePaymentWithMl(mlModel, buildMlFeatures({
+          utrExactMatch: 1.0,
+          studentUtrs,
+          expectedOnline,
+          bankAmount: collidedEntry.tx.amount,
+          studentName,
+          bankNarration: collidedEntry.tx.narration,
+          payment,
+          splitMatchedCount: 1,
+          hasDuplicate: true
+        }));
         duplicateAlerts.push({
           paymentId: String(payment._id),
           studentName,
@@ -638,22 +745,44 @@ function reconcilePaymentsAgainstStatement(payments, bankTransactions) {
           expectedOnline,
           submittedUtrs: studentUtrs,
           paymentDateTime: submittedDt,
-          reasons: [`Multiple students submitted the same Bank UTR (${matchedBankRow.utr || matchedUtrStr}) — already matched to ${priorStudent}`],
+          reasons: [`Multiple students submitted the same Bank UTR (${collidedEntry.tx.utr || collidedEntry.matchedUtrStr}) — already matched to ${priorStudent}`],
           matchedStudentName: priorStudent,
-          matchedMonth: payment.month
+          matchedMonth: payment.month,
+          ...ml
         });
         continue;
       }
 
-      const amtDiff = Math.abs(matchedBankRow.amount - expectedOnline);
+      const bankTotalAmount = matchedEntries.reduce((sum, e) => sum + (Number(e.tx.amount) || 0), 0);
+      const primaryTx = matchedEntries[0].tx;
+      const combinedSubmittedUtrs = matchedEntries.map((e) => e.matchedUtrStr).join(' + ');
+      const combinedBankUtrs = matchedEntries.map((e) => e.tx.utr || e.matchedUtrStr).join(' + ');
+      const combinedNarrations = matchedEntries.map((e) => e.tx.narration).filter(Boolean).join(' | ');
+
+      const amtDiff = Math.abs(bankTotalAmount - expectedOnline);
       let timeDeltaHours = null;
-      if (submittedDt && matchedBankRow.date) {
-        timeDeltaHours = Math.round(Math.abs(new Date(matchedBankRow.date).getTime() - new Date(submittedDt).getTime()) / 3600000);
+      if (submittedDt && primaryTx.date) {
+        timeDeltaHours = Math.round(Math.abs(new Date(primaryTx.date).getTime() - new Date(submittedDt).getTime()) / 3600000);
       }
 
+      const ml = scorePaymentWithMl(mlModel, buildMlFeatures({
+        utrExactMatch: 1.0,
+        studentUtrs,
+        expectedOnline,
+        bankAmount: bankTotalAmount,
+        timeDeltaHours,
+        studentName,
+        bankNarration: combinedNarrations,
+        payment,
+        splitMatchedCount: matchedEntries.length,
+        hasDuplicate: false
+      }));
+
       if (amtDiff <= 5) {
-        usedBankRows.add(matchedBankRow.rowIndex);
-        claimedBankUtrs.set(matchedBankRow.rowIndex, studentName);
+        for (const entry of matchedEntries) {
+          usedBankRows.add(entry.tx.rowIndex);
+          claimedBankUtrs.set(entry.tx.rowIndex, studentName);
+        }
         verifiedMatches.push({
           paymentId: String(payment._id),
           studentName,
@@ -662,17 +791,20 @@ function reconcilePaymentsAgainstStatement(payments, bankTransactions) {
           month: payment.month,
           status: payment.status,
           expectedOnline,
-          bankAmount: matchedBankRow.amount,
-          submittedUtr: matchedUtrStr,
-          bankUtr: matchedBankRow.utr || matchedUtrStr,
+          bankAmount: bankTotalAmount,
+          submittedUtr: combinedSubmittedUtrs,
+          bankUtr: combinedBankUtrs,
           paymentDateTime: submittedDt,
-          bankDate: matchedBankRow.date || matchedBankRow.rawDate,
-          bankNarration: matchedBankRow.narration,
+          bankDate: primaryTx.date || primaryTx.rawDate,
+          bankNarration: combinedNarrations,
           timeDeltaHours,
           confidence: timeDeltaHours !== null && timeDeltaHours <= 48 ? 100 : 95,
-          matchType: 'exact_utr_amount'
+          matchType: matchedEntries.length > 1 ? 'split_utr_amount' : 'exact_utr_amount',
+          splitCount: matchedEntries.length,
+          ...ml
         });
       } else {
+        const isPartialSplitLeg = Boolean(payment.messTransactionId && payment.rentTransactionId && matchedEntries.length === 1);
         amountMismatches.push({
           paymentId: String(payment._id),
           studentName,
@@ -680,12 +812,14 @@ function reconcilePaymentsAgainstStatement(payments, bankTransactions) {
           roomNumber,
           month: payment.month,
           expectedOnline,
-          bankAmount: matchedBankRow.amount,
-          submittedUtr: matchedUtrStr,
-          bankUtr: matchedBankRow.utr || matchedUtrStr,
+          bankAmount: bankTotalAmount,
+          submittedUtr: combinedSubmittedUtrs,
+          bankUtr: combinedBankUtrs,
           paymentDateTime: submittedDt,
-          bankDate: matchedBankRow.date || matchedBankRow.rawDate,
-          bankNarration: matchedBankRow.narration
+          bankDate: primaryTx.date || primaryTx.rawDate,
+          bankNarration: combinedNarrations,
+          note: isPartialSplitLeg ? 'Only 1 of 2 split receipts appeared in this bank statement (e.g. Mess & Rent paid to separate accounts).' : undefined,
+          ...ml
         });
       }
       continue;
@@ -723,8 +857,9 @@ function reconcilePaymentsAgainstStatement(payments, bankTransactions) {
         : nameTokens.some((tok) => lowerNarr.includes(tok));
 
       let sameDayHit = false;
+      let deltaH = null;
       if (submittedDt && tx.date) {
-        const deltaH = Math.abs(new Date(tx.date).getTime() - new Date(submittedDt).getTime()) / 3600000;
+        deltaH = Math.abs(new Date(tx.date).getTime() - new Date(submittedDt).getTime()) / 3600000;
         sameDayHit = deltaH <= 36;
       }
 
@@ -734,6 +869,7 @@ function reconcilePaymentsAgainstStatement(payments, bankTransactions) {
       if (allowMatch) {
         bestProbable = {
           tx,
+          deltaH: deltaH !== null ? Math.round(deltaH) : null,
           confidence: nameHit && sameDayHit ? 88 : (nameHit ? 80 : 72),
           reason: nameHit && sameDayHit
             ? 'Exact amount + student name in narration + timestamp within 36h'
@@ -748,6 +884,18 @@ function reconcilePaymentsAgainstStatement(payments, bankTransactions) {
     if (bestProbable) {
       usedBankRows.add(bestProbable.tx.rowIndex);
       claimedBankUtrs.set(bestProbable.tx.rowIndex, studentName);
+      const ml = scorePaymentWithMl(mlModel, buildMlFeatures({
+        utrExactMatch: 0.0,
+        studentUtrs,
+        expectedOnline,
+        bankAmount: bestProbable.tx.amount,
+        timeDeltaHours: bestProbable.deltaH,
+        studentName,
+        bankNarration: bestProbable.tx.narration,
+        payment,
+        splitMatchedCount: 1,
+        hasDuplicate: false
+      }));
       probableMatches.push({
         paymentId: String(payment._id),
         studentName,
@@ -764,9 +912,20 @@ function reconcilePaymentsAgainstStatement(payments, bankTransactions) {
         bankNarration: bestProbable.tx.narration,
         confidence: bestProbable.confidence,
         reason: bestProbable.reason,
-        matchType: 'probable_date_amount'
+        matchType: 'probable_date_amount',
+        ...ml
       });
     } else {
+      const ml = scorePaymentWithMl(mlModel, buildMlFeatures({
+        utrExactMatch: 0.0,
+        studentUtrs,
+        expectedOnline,
+        bankAmount: 0,
+        studentName,
+        payment,
+        splitMatchedCount: 0,
+        hasDuplicate: false
+      }));
       unmatchedPending.push({
         paymentId: String(payment._id),
         studentName,
@@ -776,7 +935,8 @@ function reconcilePaymentsAgainstStatement(payments, bankTransactions) {
         expectedOnline,
         submittedUtrs: studentUtrs,
         paymentDateTime: submittedDt,
-        status: payment.status
+        status: payment.status,
+        ...ml
       });
     }
   }
