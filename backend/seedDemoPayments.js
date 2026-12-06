@@ -342,7 +342,7 @@ async function main() {
   const utrAnanya = makeNpciUtr(`${curMonth}-04T16:50:00+05:30`, 'ananya-hdfc');
   const utrKabir = makeNpciUtr(`${curMonth}-05T11:05:00+05:30`, 'kabir-paytm');
   const utrPriya = makeNpciUtr(`${curMonth}-05T19:22:00+05:30`, 'priya-oksbi');
-  const utrMeera = `SBIN4${makeNpciUtr(`${curMonth}-06T08:40:00+05:30`, 'meera-sbin').slice(1)}`;
+  const utrMeera = makeNpciUtr(`${curMonth}-06T08:40:00+05:30`, 'meera-oksbi');
   const utrDevansh = makeNpciUtr(`${curMonth}-06T10:12:00+05:30`, 'devansh-okaxis');
 
   const exactCases = [
@@ -482,7 +482,7 @@ async function main() {
     ['05/12/2026 17:46', 'NEFT/NEHA KAPOOR MESS DUES', '', '', '5,000.00', '1,76,500.00'],
     ['05/12/2026 19:23', `UPI/CR/${utrPriya}/PRIYA DESHMUKH/OKSBI`, utrPriya, '', '8,500.00', '1,85,000.00'],
     ['05/12/2026 20:45', 'ELECTRICITY BOARD UTILITY BILL', '', '12,400.00', '', '1,72,600.00'],
-    ['06/12/2026 08:41', `IMPS/${utrMeera}/MEERA NAIR/SBIN`, utrMeera, '', '3,500.00', '1,76,100.00'],
+    ['06/12/2026 08:41', `UPI/CR/${utrMeera}/MEERA NAIR/OKSBI`, utrMeera, '', '3,500.00', '1,76,100.00'],
     ['06/12/2026 09:16', `UPI/CR/${utrRiya}/RIYA SEN PARTIAL`, utrRiya, '', '4,250.00', '1,80,350.00'],
     ['06/12/2026 10:13', `UPI/CR/${utrDevansh}/DEVANSH TIWARI/OKAXIS`, utrDevansh, '', '8,500.00', '1,88,850.00'],
     ['06/12/2026 11:00', `UPI/CR/${extraUtr1}/PARENT TRANSFER REF`, extraUtr1, '', '8,500.00', '1,97,350.00'],
