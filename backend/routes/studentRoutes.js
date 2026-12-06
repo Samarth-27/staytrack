@@ -18,6 +18,13 @@ const Complaint = require('../models/Complaint');
 const { generateMissingPayments } = require('../utils/paymentGenerator');
 const { formatPaymentsForClient } = require('../utils/helpers');
 const { invalidateCacheKeys } = require('../utils/cacheService');
+const { logAuditAction } = require('../utils/auditLogger');
+const {
+  normalizeUtr,
+  isPlausibleTransactionId,
+  computeDataUriSha256,
+  detectDuplicateProof
+} = require('../utils/bankReconciler');
 
 const router = express.Router();
 
@@ -315,7 +322,10 @@ router.post('/payment', verifyToken, checkRole(['student']), paymentSubmitLimite
       messTransactionId,
       messScreenshotUrl,
       rentTransactionId,
-      rentScreenshotUrl
+      rentScreenshotUrl,
+      paymentDateTime,
+      messProofDHash,
+      rentProofDHash
     } = req.body;
 
     const monthRegex = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -448,9 +458,65 @@ router.post('/payment', verifyToken, checkRole(['student']), paymentSubmitLimite
     const nextCash = prevCash + addCash;
     const cleanMessTx = cleanText(messTransactionId, 80);
     const cleanRentTx = cleanText(rentTransactionId, 80);
+    if (cleanMessTx) {
+      const utrCheck = isPlausibleTransactionId(cleanMessTx);
+      if (!utrCheck.valid) {
+        return res.status(400).json({ message: utrCheck.reason });
+      }
+    }
+    if (cleanRentTx) {
+      const utrCheck = isPlausibleTransactionId(cleanRentTx);
+      if (!utrCheck.valid) {
+        return res.status(400).json({ message: `Rent ${utrCheck.reason}` });
+      }
+    }
     const nextMessShot = messScreenshotUrl || payment?.messScreenshotUrl || undefined;
     const nextRentShot = rentScreenshotUrl || payment?.rentScreenshotUrl || undefined;
     const hasScreenshot = Boolean(nextMessShot || nextRentShot || payment?.screenshotUrl);
+
+    // Parse exact student-supplied payment timestamp (from UPI / Bank app)
+    let parsedPaymentDateTime = payment?.paymentDateTime || null;
+    if (paymentDateTime) {
+      const candidateDt = new Date(paymentDateTime);
+      if (isNaN(candidateDt.getTime())) {
+        return res.status(400).json({ message: 'Invalid payment date/time provided.' });
+      }
+      if (candidateDt.getTime() > Date.now() + 24 * 60 * 60 * 1000) {
+        return res.status(400).json({ message: 'Payment date/time cannot be in the future.' });
+      }
+      parsedPaymentDateTime = candidateDt;
+    }
+
+    // Compute normalized UTRs and proof digests for duplicate / friend-receipt detection
+    const nextMessSha = messScreenshotUrl ? computeDataUriSha256(messScreenshotUrl) : payment?.messProofSha256;
+    const nextRentSha = rentScreenshotUrl ? computeDataUriSha256(rentScreenshotUrl) : payment?.rentProofSha256;
+    const cleanMessDHash = messProofDHash && /^[0-9a-fA-F]{16}$/.test(String(messProofDHash))
+      ? String(messProofDHash).toLowerCase()
+      : payment?.messProofDHash;
+    const cleanRentDHash = rentProofDHash && /^[0-9a-fA-F]{16}$/.test(String(rentProofDHash))
+      ? String(rentProofDHash).toLowerCase()
+      : payment?.rentProofDHash;
+
+    const mergedUtrs = [...new Set([
+      ...(payment?.normalizedUtrs || []),
+      normalizeUtr(cleanMessTx),
+      normalizeUtr(cleanRentTx)
+    ].filter((u) => u.length >= 6))];
+
+    const duplicateResult = await detectDuplicateProof({
+      PaymentModel: Payment,
+      studentId: req.user.userId,
+      excludePaymentId: payment?._id || null,
+      candidateUtrs: [cleanMessTx, cleanRentTx].filter(Boolean),
+      candidateSha256s: [
+        messScreenshotUrl ? nextMessSha : '',
+        rentScreenshotUrl ? nextRentSha : ''
+      ].filter(Boolean),
+      candidateDHashes: [
+        messScreenshotUrl ? cleanMessDHash : '',
+        rentScreenshotUrl ? cleanRentDHash : ''
+      ].filter(Boolean)
+    });
 
     if (payment) {
       payment.status = 'pending_verification';
@@ -462,6 +528,16 @@ router.post('/payment', verifyToken, checkRole(['student']), paymentSubmitLimite
       payment.cashAmount = nextCash;
       payment.amount = fullBillBase;
       payment.hasScreenshot = hasScreenshot;
+      if (parsedPaymentDateTime) payment.paymentDateTime = parsedPaymentDateTime;
+      payment.submittedAt = new Date();
+      payment.normalizedUtrs = mergedUtrs;
+      if (nextMessSha) payment.messProofSha256 = nextMessSha;
+      if (nextRentSha) payment.rentProofSha256 = nextRentSha;
+      if (cleanMessDHash) payment.messProofDHash = cleanMessDHash;
+      if (cleanRentDHash) payment.rentProofDHash = cleanRentDHash;
+      if (duplicateResult.isDuplicate) {
+        payment.duplicateAlert = duplicateResult;
+      }
       await payment.save();
     } else {
       payment = new Payment({
@@ -476,9 +552,31 @@ router.post('/payment', verifyToken, checkRole(['student']), paymentSubmitLimite
         onlineAmount: nextOnline,
         cashAmount: nextCash,
         amount: fullBillBase,
-        hasScreenshot
+        hasScreenshot,
+        paymentDateTime: parsedPaymentDateTime,
+        submittedAt: new Date(),
+        normalizedUtrs: mergedUtrs,
+        messProofSha256: nextMessSha,
+        rentProofSha256: nextRentSha,
+        messProofDHash: cleanMessDHash,
+        rentProofDHash: cleanRentDHash,
+        duplicateAlert: duplicateResult.isDuplicate ? duplicateResult : { isDuplicate: false, severity: 'none', reasons: [] }
       });
       await payment.save();
+    }
+
+    if (duplicateResult.isDuplicate) {
+      await logAuditAction({
+        req,
+        action: 'DUPLICATE_RECEIPT_FLAGGED',
+        targetType: 'Payment',
+        targetId: payment._id,
+        details: {
+          month,
+          reasons: duplicateResult.reasons,
+          matchedStudentName: duplicateResult.matchedStudentName
+        }
+      });
     }
 
     const ocrUrl = messScreenshotUrl || rentScreenshotUrl;
@@ -488,7 +586,13 @@ router.post('/payment', verifyToken, checkRole(['student']), paymentSubmitLimite
     }
 
     await invalidateCacheKeys('owner:dashboard', 'reports:payments', 'reports:revenue', 'ai:predictions');
-    res.json({ message: 'Payment recorded', payment: formatPaymentsForClient([payment])[0] });
+    res.json({
+      message: duplicateResult.isDuplicate
+        ? 'Payment submitted, but flagged for duplicate receipt/UTR review.'
+        : 'Payment recorded',
+      duplicateWarning: duplicateResult.isDuplicate ? duplicateResult : null,
+      payment: formatPaymentsForClient([payment])[0]
+    });
   } catch (error) {
     return sendSafeError(res, error, 'Error processing payment.');
   }

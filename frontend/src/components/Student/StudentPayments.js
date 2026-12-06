@@ -27,10 +27,13 @@ function StudentPayments({ token, user }) {
   const [rentMode, setRentMode] = useState('online');
   const [form, setForm] = useState({
     month: new Date().toISOString().slice(0, 7),
+    paymentDateTime: '',
     messTransactionId: '',
     messScreenshotUrl: '',
+    messProofDHash: '',
     rentTransactionId: '',
     rentScreenshotUrl: '',
+    rentProofDHash: '',
     penaltyAmount: 0,
     alreadyPaid: 0
   });
@@ -59,17 +62,59 @@ function StudentPayments({ token, user }) {
   const handlePayNow = (payment) => {
     const totalDue = getWardenPaymentAmount(payment);
     const paidSoFar = getRecordedPaidAmount(payment, totalDue);
+    const nowLocal = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
     setForm({
       month: payment.month,
+      paymentDateTime: nowLocal,
       messTransactionId: '',
       messScreenshotUrl: '',
+      messProofDHash: '',
       rentTransactionId: '',
       rentScreenshotUrl: '',
+      rentProofDHash: '',
       penaltyAmount: payment.penaltyAmount || 0,
       alreadyPaid: paidSoFar
     });
-    setPaymentPlan(paidSoFar > 0 ? 'full_online' : 'full_online');
+    setPaymentPlan('full_online');
     setShowForm(true);
+  };
+
+  /**
+   * Computes a 64-bit grayscale difference hash (dHash) so duplicate or re-saved
+   * screenshots uploaded by different students are detected automatically.
+   */
+  const computeCanvasDHash = (img) => {
+    try {
+      const w = 9;
+      const h = 8;
+      const hc = document.createElement('canvas');
+      hc.width = w;
+      hc.height = h;
+      const hctx = hc.getContext('2d');
+      hctx.drawImage(img, 0, 0, w, h);
+      const px = hctx.getImageData(0, 0, w, h).data;
+      let hex = '';
+      let nibble = 0;
+      let bitCount = 0;
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < h; x++) {
+          const idxL = (y * w + x) * 4;
+          const idxR = (y * w + x + 1) * 4;
+          const lumL = 0.299 * px[idxL] + 0.587 * px[idxL + 1] + 0.114 * px[idxL + 2];
+          const lumR = 0.299 * px[idxR] + 0.587 * px[idxR + 1] + 0.114 * px[idxR + 2];
+          nibble = (nibble << 1) | (lumL > lumR ? 1 : 0);
+          bitCount++;
+          if (bitCount === 4) {
+            hex += nibble.toString(16);
+            nibble = 0;
+            bitCount = 0;
+          }
+        }
+      }
+      return hex;
+    } catch (_) {
+      return '';
+    }
   };
 
   const compressImage = (file) => {
@@ -92,7 +137,8 @@ function StudentPayments({ token, user }) {
           canvas.height = height;
           const ctx = canvas.getContext('2d');
           ctx.drawImage(img, 0, 0, width, height);
-          resolve(canvas.toDataURL('image/jpeg', 0.7));
+          const dHash = computeCanvasDHash(img);
+          resolve({ dataUrl: canvas.toDataURL('image/jpeg', 0.7), dHash });
         };
         img.src = event.target.result;
       };
@@ -103,7 +149,7 @@ function StudentPayments({ token, user }) {
   const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
   const MAX_RAW_FILE_BYTES = 5 * 1024 * 1024;
 
-  const handleProofFileChange = async (e, targetField) => {
+  const handleProofFileChange = async (e, targetField, hashField) => {
     const file = e.target.files[0];
     if (!file) return;
     if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
@@ -117,8 +163,12 @@ function StudentPayments({ token, user }) {
       return;
     }
     try {
-      const compressedBase64 = await compressImage(file);
-      setForm((prev) => ({ ...prev, [targetField]: compressedBase64 }));
+      const { dataUrl, dHash } = await compressImage(file);
+      setForm((prev) => ({
+        ...prev,
+        [targetField]: dataUrl,
+        ...(hashField ? { [hashField]: dHash } : {})
+      }));
     } catch (err) {
       console.error('Error compressing image', err);
     }
@@ -169,27 +219,39 @@ function StudentPayments({ token, user }) {
   const handleSubmit = async (e) => {
     e.preventDefault();
     try {
-      await axios.post(
+      const res = await axios.post(
         `${API_URL}/student/payment`,
         {
           month: form.month,
+          paymentDateTime: form.paymentDateTime ? new Date(form.paymentDateTime).toISOString() : undefined,
           paymentPlan,
           halfMode,
           messMode: paymentPlan === 'custom' ? messMode : '',
           rentMode: paymentPlan === 'custom' ? rentMode : '',
           messTransactionId: form.messTransactionId,
           messScreenshotUrl: form.messScreenshotUrl,
+          messProofDHash: form.messProofDHash,
           rentTransactionId: form.rentTransactionId,
-          rentScreenshotUrl: form.rentScreenshotUrl
+          rentScreenshotUrl: form.rentScreenshotUrl,
+          rentProofDHash: form.rentProofDHash
         },
         { headers: { Authorization: `Bearer ${token}` } }
       );
+      if (res.data?.duplicateWarning?.isDuplicate) {
+        setReceiptToast({
+          type: 'error',
+          text: `Flagged for Duplicate Review: ${res.data.duplicateWarning.reasons?.[0] || 'This UTR or receipt screenshot already exists on another record.'}`
+        });
+      }
       setForm({
         month: new Date().toISOString().slice(0, 7),
+        paymentDateTime: '',
         messTransactionId: '',
         messScreenshotUrl: '',
+        messProofDHash: '',
         rentTransactionId: '',
         rentScreenshotUrl: '',
+        rentProofDHash: '',
         penaltyAmount: 0,
         alreadyPaid: 0
       });
@@ -292,14 +354,27 @@ function StudentPayments({ token, user }) {
         <form className="form-card" onSubmit={handleSubmit} style={{ background: 'var(--bg-surface)', padding: '22px', borderRadius: '10px', marginBottom: '24px' }}>
           <h3>Submit Fee Payment</h3>
 
-          <div className="form-group" style={{ maxWidth: '280px' }}>
-            <label>Payment Month</label>
-            <input
-              type="month"
-              value={form.month}
-              onChange={(e) => setForm({ ...form, month: e.target.value })}
-              required
-            />
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '15px', marginBottom: '18px' }}>
+            <div className="form-group">
+              <label>Payment Month</label>
+              <input
+                type="month"
+                value={form.month}
+                onChange={(e) => setForm({ ...form, month: e.target.value })}
+                required
+              />
+            </div>
+            {previewOnline > 0 && (
+              <div className="form-group">
+                <label>Payment Date &amp; Time (From UPI / Bank App)</label>
+                <input
+                  type="datetime-local"
+                  value={form.paymentDateTime}
+                  onChange={(e) => setForm({ ...form, paymentDateTime: e.target.value })}
+                  required
+                />
+              </div>
+            )}
           </div>
 
           <div className="payment-plan-grid">
@@ -360,7 +435,9 @@ function StudentPayments({ token, user }) {
                     type="text"
                     value={form.messTransactionId}
                     onChange={(e) => setForm({ ...form, messTransactionId: e.target.value })}
-                    placeholder="E.g., UPI123456789"
+                    placeholder="E.g., 633919472816 (12-digit UPI UTR)"
+                    minLength={6}
+                    maxLength={35}
                     required={paymentPlan !== 'custom' || messMode === 'online'}
                   />
                 </div>
@@ -369,7 +446,7 @@ function StudentPayments({ token, user }) {
                   <input
                     type="file"
                     accept="image/jpeg,image/png,image/webp"
-                    onChange={(e) => handleProofFileChange(e, 'messScreenshotUrl')}
+                    onChange={(e) => handleProofFileChange(e, 'messScreenshotUrl', 'messProofDHash')}
                     required={!form.messScreenshotUrl && (paymentPlan === 'full_online' || paymentPlan === 'half_split' || (paymentPlan === 'half_fee' && halfMode !== 'cash') || (paymentPlan === 'custom' && messMode === 'online'))}
                   />
                   {form.messScreenshotUrl && (
@@ -392,7 +469,9 @@ function StudentPayments({ token, user }) {
                     type="text"
                     value={form.rentTransactionId}
                     onChange={(e) => setForm({ ...form, rentTransactionId: e.target.value })}
-                    placeholder="E.g., RNT123456789"
+                    placeholder="E.g., 633920581943 (12-digit UPI UTR)"
+                    minLength={6}
+                    maxLength={35}
                     required={paymentPlan === 'custom' && rentMode === 'online'}
                   />
                 </div>
@@ -401,7 +480,7 @@ function StudentPayments({ token, user }) {
                   <input
                     type="file"
                     accept="image/jpeg,image/png,image/webp"
-                    onChange={(e) => handleProofFileChange(e, 'rentScreenshotUrl')}
+                    onChange={(e) => handleProofFileChange(e, 'rentScreenshotUrl', 'rentProofDHash')}
                     required={!form.rentScreenshotUrl && paymentPlan === 'custom' && rentMode === 'online'}
                   />
                   {form.rentScreenshotUrl && (
@@ -491,8 +570,21 @@ function StudentPayments({ token, user }) {
                               ? 'Half Paid'
                               : 'Pending'}
                       </span>
+                      {payment.duplicateAlert?.isDuplicate && (
+                        <div style={{ fontSize: '11px', color: '#f87171', marginTop: '4px', fontWeight: 600 }}>
+                          Duplicate Alert
+                        </div>
+                      )}
                     </td>
-                    <td>{payment.paidDate ? new Date(payment.paidDate).toLocaleDateString() : '-'}</td>
+                    <td>
+                      {payment.paidDate ? (
+                        new Date(payment.paidDate).toLocaleDateString()
+                      ) : payment.paymentDateTime ? (
+                        <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                          {new Date(payment.paymentDateTime).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' })}
+                        </span>
+                      ) : '-'}
+                    </td>
                     <td>
                       {payment.hasScreenshot ? (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px' }}>

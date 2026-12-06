@@ -29,8 +29,39 @@ const paymentSchema = new mongoose.Schema({
   rentTransactionId: { type: String },
   rentScreenshotUrl: { type: String },
   hasScreenshot: { type: Boolean, default: false },
+  paymentDateTime: { type: Date }, // Student-reported transfer timestamp from UPI/Bank app
+  submittedAt: { type: Date },
   paidDate: { type: Date },
   dueDate: { type: Date },
+
+  // Integrity Hashes & Duplicate Detection
+  normalizedUtrs: [{ type: String }],
+  messProofSha256: { type: String },
+  rentProofSha256: { type: String },
+  messProofDHash: { type: String },
+  rentProofDHash: { type: String },
+  duplicateAlert: {
+    isDuplicate: { type: Boolean, default: false },
+    severity: { type: String, enum: ['none', 'warning', 'high'], default: 'none' },
+    reasons: [{ type: String }],
+    matchedPaymentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Payment' },
+    matchedStudentName: { type: String },
+    matchedUsername: { type: String },
+    matchedMonth: { type: String },
+    detectedAt: { type: Date }
+  },
+
+  // Bank Statement Reconciliation Audit
+  bankReconciliation: {
+    reconciled: { type: Boolean, default: false },
+    matchType: { type: String },
+    bankUtr: { type: String },
+    bankAmount: { type: Number },
+    bankDate: { type: Date },
+    bankNarration: { type: String },
+    verifiedAt: { type: Date },
+    verifiedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }
+  },
   
   // OCR AI Data
   ocrDetails: {
@@ -51,5 +82,8 @@ paymentSchema.index({ student: 1, month: 1 });
 paymentSchema.index({ student: 1, createdAt: -1 });
 paymentSchema.index({ status: 1, createdAt: -1 });
 paymentSchema.index({ status: 1, month: 1, paidDate: -1 });
+paymentSchema.index({ normalizedUtrs: 1 }, { sparse: true });
+paymentSchema.index({ messProofSha256: 1 }, { sparse: true });
+paymentSchema.index({ rentProofSha256: 1 }, { sparse: true });
 
 module.exports = mongoose.model('Payment', paymentSchema);

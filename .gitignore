@@ -48,3 +48,11 @@ build_docx.py
 INTERVIEW_*.md
 DEEP_DIVE_*.md
 
+# Local launch media & test fixtures
+brag-output/
+brag-output-v2/
+brag-output-v3/
+showcase/
+sample-bank-statements/
+.chrome-profile/
+

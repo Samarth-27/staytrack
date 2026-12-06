@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import axios from 'axios';
 import { API_BASE_URL, viewProtectedScreenshot } from '../../api/config';
 import MonthlySummaryPanel from '../MonthlySummaryPanel';
+import BankReconcileModal from '../BankReconcileModal';
 import {
   buildMonthlyReport,
   exportMonthlyPaymentPdf,
@@ -23,6 +24,7 @@ function WardenPayments({ token }) {
   const [selectedMonth, setSelectedMonth] = useState(CURRENT_MONTH);
   const [statusFilter, setStatusFilter] = useState('all');
   const [searchTerm, setSearchTerm] = useState('');
+  const [showReconcileModal, setShowReconcileModal] = useState(false);
 
   const fetchPayments = useCallback(async () => {
     try {
@@ -149,6 +151,7 @@ function WardenPayments({ token }) {
   );
   const pendingAmount = Math.max(0, totalAmount - paidAmount);
   const paidCount = monthScopedPayments.filter((p) => p.status === 'paid').length;
+  const duplicateRowsCount = monthScopedPayments.filter((p) => p.duplicateAlert?.isDuplicate).length;
   const activeMonthTitle = selectedMonth === 'all'
     ? 'All Months'
     : formatMonthLabel(selectedMonth);
@@ -184,6 +187,14 @@ function WardenPayments({ token }) {
         showChannelBreakdown
         actions={
           <>
+            <button
+              type="button"
+              className="btn-primary"
+              style={{ background: '#0f766e', borderColor: '#14b8a6', color: '#fff' }}
+              onClick={() => setShowReconcileModal(true)}
+            >
+              Reconcile Bank Statement
+            </button>
             <button type="button" className="btn-primary" onClick={downloadPDF}>
               Download PDF Report
             </button>
@@ -198,6 +209,23 @@ function WardenPayments({ token }) {
           </>
         }
       />
+
+      {duplicateRowsCount > 0 && (
+        <div
+          style={{
+            marginBottom: '16px',
+            padding: '12px 16px',
+            borderRadius: '8px',
+            background: 'rgba(239, 68, 68, 0.12)',
+            border: '1px solid rgba(248, 113, 113, 0.45)',
+            color: '#fca5a5',
+            fontSize: '13px',
+            fontWeight: 600
+          }}
+        >
+          Duplicate Guard Alert: {duplicateRowsCount} payment submission(s) in {activeMonthTitle} match another student&apos;s UTR or uploaded screenshot. Review highlighted rows before approving.
+        </div>
+      )}
 
       <div className="monthly-ledger-header">
         <h3>
@@ -230,7 +258,19 @@ function WardenPayments({ token }) {
                   <div>{formatMonthLabel(payment.month)}</div>
                   <div className="month-code-sub">{payment.month}</div>
                 </td>
-                <td className="amount">₹{formatINR(payment.onlineAmount || 0)}</td>
+                <td className="amount">
+                  ₹{formatINR(payment.onlineAmount || 0)}
+                  {(payment.messTransactionId || payment.rentTransactionId || payment.transactionId) && (
+                    <div style={{ fontSize: '11px', color: '#60a5fa', fontFamily: 'monospace', marginTop: '2px' }}>
+                      UTR: {payment.messTransactionId || payment.rentTransactionId || payment.transactionId}
+                    </div>
+                  )}
+                  {(payment.paymentDateTime || payment.ocrDetails?.date) && (
+                    <div style={{ fontSize: '10px', color: '#9ca3af', marginTop: '2px' }}>
+                      {new Date(payment.paymentDateTime || payment.ocrDetails?.date).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' })}
+                    </div>
+                  )}
+                </td>
                 <td className="amount">₹{formatINR(payment.cashAmount || 0)}</td>
                 <td className="amount">
                   <strong>₹{formatINR(getWardenPaymentAmount(payment))}</strong>
@@ -274,6 +314,34 @@ function WardenPayments({ token }) {
                         ? 'Half Paid'
                         : payment.status}
                   </span>
+                  {payment.duplicateAlert?.isDuplicate && (
+                    <div
+                      style={{
+                        marginTop: '5px',
+                        padding: '3px 7px',
+                        borderRadius: '4px',
+                        background: 'rgba(239, 68, 68, 0.16)',
+                        border: '1px solid rgba(248, 113, 113, 0.45)',
+                        color: '#f87171',
+                        fontSize: '10px',
+                        fontWeight: 700,
+                        lineHeight: 1.3
+                      }}
+                      title={(payment.duplicateAlert.reasons || []).join(' | ')}
+                    >
+                      DUPLICATE CAUGHT
+                      {payment.duplicateAlert.matchedStudentName && (
+                        <div style={{ fontWeight: 500, color: '#fca5a5' }}>
+                          Matches {payment.duplicateAlert.matchedStudentName}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  {payment.bankReconciliation?.reconciled && (
+                    <div style={{ fontSize: '10px', color: '#34d399', marginTop: '4px', fontWeight: 600 }}>
+                      Bank Reconciled
+                    </div>
+                  )}
                 </td>
                 <td>
                   {isUnpaidStatus(payment.status) ? (
@@ -317,6 +385,14 @@ function WardenPayments({ token }) {
           )}
         </tbody>
       </table>
+
+      <BankReconcileModal
+        isOpen={showReconcileModal}
+        onClose={() => setShowReconcileModal(false)}
+        token={token}
+        selectedMonth={selectedMonth}
+        onReconciled={fetchPayments}
+      />
     </div>
   );
 }

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import axios from 'axios';
 import { API_BASE_URL, viewProtectedScreenshot } from '../../api/config';
 import MonthlySummaryPanel from '../MonthlySummaryPanel';
+import BankReconcileModal from '../BankReconcileModal';
 import {
   buildMonthlyReport,
   exportMonthlyPaymentPdf,
@@ -20,6 +21,7 @@ function OwnerPayments({ token }) {
   const [selectedMonth, setSelectedMonth] = useState(CURRENT_MONTH);
   const [statusFilter, setStatusFilter] = useState('all');
   const [searchTerm, setSearchTerm] = useState('');
+  const [showReconcileModal, setShowReconcileModal] = useState(false);
 
   const fetchPayments = useCallback(async () => {
     try {
@@ -92,6 +94,7 @@ function OwnerPayments({ token }) {
   const paidCount = monthScopedPayments.filter((p) => p.status === 'paid').length;
   const paidAmount = paidCount * rentPerRecord;
   const pendingAmount = monthScopedPayments.filter((p) => isUnpaidStatus(p.status)).length * rentPerRecord;
+  const duplicateRowsCount = monthScopedPayments.filter((p) => p.duplicateAlert?.isDuplicate).length;
   const activeMonthTitle = selectedMonth === 'all'
     ? 'All Months'
     : formatMonthLabel(selectedMonth);
@@ -126,11 +129,38 @@ function OwnerPayments({ token }) {
         onSearchChange={setSearchTerm}
         showChannelBreakdown={false}
         actions={
-          <button type="button" className="btn-primary" onClick={downloadPDF}>
-            Download PDF Report
-          </button>
+          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn-primary"
+              style={{ background: '#0f766e', borderColor: '#14b8a6', color: '#fff' }}
+              onClick={() => setShowReconcileModal(true)}
+            >
+              Reconcile Bank Statement
+            </button>
+            <button type="button" className="btn-primary" onClick={downloadPDF}>
+              Download PDF Report
+            </button>
+          </div>
         }
       />
+
+      {duplicateRowsCount > 0 && (
+        <div
+          style={{
+            marginBottom: '16px',
+            padding: '12px 16px',
+            borderRadius: '8px',
+            background: 'rgba(239, 68, 68, 0.12)',
+            border: '1px solid rgba(248, 113, 113, 0.45)',
+            color: '#fca5a5',
+            fontSize: '13px',
+            fontWeight: 600
+          }}
+        >
+          Duplicate Guard Alert: {duplicateRowsCount} submission(s) match another student&apos;s UTR or screenshot in {activeMonthTitle}.
+        </div>
+      )}
 
       <div className="monthly-ledger-header">
         <h3>
@@ -163,13 +193,55 @@ function OwnerPayments({ token }) {
                   <div>{formatMonthLabel(payment.month)}</div>
                   <div className="month-code-sub">{payment.month}</div>
                 </td>
-                <td>₹{formatINR(rentPerRecord)}</td>
+                <td>
+                  ₹{formatINR(rentPerRecord)}
+                  {(payment.rentTransactionId || payment.messTransactionId || payment.transactionId) && (
+                    <div style={{ fontSize: '11px', color: '#60a5fa', fontFamily: 'monospace', marginTop: '2px' }}>
+                      UTR: {payment.rentTransactionId || payment.messTransactionId || payment.transactionId}
+                    </div>
+                  )}
+                </td>
                 <td>
                   <span className={`status ${payment.status}`}>
                     {payment.status === 'pending_verification' ? 'Reviewing' : payment.status}
                   </span>
+                  {payment.duplicateAlert?.isDuplicate && (
+                    <div
+                      style={{
+                        marginTop: '5px',
+                        padding: '3px 7px',
+                        borderRadius: '4px',
+                        background: 'rgba(239, 68, 68, 0.16)',
+                        border: '1px solid rgba(248, 113, 113, 0.45)',
+                        color: '#f87171',
+                        fontSize: '10px',
+                        fontWeight: 700
+                      }}
+                      title={(payment.duplicateAlert.reasons || []).join(' | ')}
+                    >
+                      DUPLICATE CAUGHT
+                      {payment.duplicateAlert.matchedStudentName && (
+                        <div style={{ fontWeight: 500, color: '#fca5a5' }}>
+                          Matches {payment.duplicateAlert.matchedStudentName}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  {payment.bankReconciliation?.reconciled && (
+                    <div style={{ fontSize: '10px', color: '#34d399', marginTop: '4px', fontWeight: 600 }}>
+                      Bank Reconciled
+                    </div>
+                  )}
                 </td>
-                <td>{payment.paidDate ? new Date(payment.paidDate).toLocaleDateString() : '-'}</td>
+                <td>
+                  {payment.paidDate ? (
+                    new Date(payment.paidDate).toLocaleDateString()
+                  ) : payment.paymentDateTime ? (
+                    <span style={{ fontSize: '11px', color: '#9ca3af' }}>
+                      Paid at {new Date(payment.paymentDateTime).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' })}
+                    </span>
+                  ) : '-'}
+                </td>
                 <td>
                   {payment.hasScreenshot ? (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px' }}>
@@ -196,6 +268,14 @@ function OwnerPayments({ token }) {
           )}
         </tbody>
       </table>
+
+      <BankReconcileModal
+        isOpen={showReconcileModal}
+        onClose={() => setShowReconcileModal(false)}
+        token={token}
+        selectedMonth={selectedMonth}
+        onReconciled={fetchPayments}
+      />
     </div>
   );
 }

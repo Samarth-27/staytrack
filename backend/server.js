@@ -21,6 +21,7 @@ const pollRoutes = require('./routes/pollRoutes');
 const securityDepositRoutes = require('./routes/securityDepositRoutes');
 const webhookRoutes = require('./routes/webhookRoutes');
 const publicRoutes = require('./routes/publicRoutes');
+const reconcileRoutes = require('./routes/reconcileRoutes');
 
 const app = express();
 const isProd = process.env.NODE_ENV === 'production';
@@ -156,6 +157,7 @@ app.use('/api/polls', pollRoutes);
 app.use('/api/security-deposits', securityDepositRoutes);
 app.use('/api/webhooks', webhookRoutes);
 app.use('/api/public', publicRoutes);
+app.use('/api/reconcile', reconcileRoutes);
 
 // 404 Handler
 app.use((req, res) => {

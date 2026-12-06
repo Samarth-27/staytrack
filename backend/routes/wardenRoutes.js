@@ -291,6 +291,13 @@ router.put('/payment/:id/reject', verifyToken, checkRole(['warden']), validateOb
         transactionId: null,
         messTransactionId: null,
         rentTransactionId: null,
+        paymentDateTime: null,
+        normalizedUtrs: [],
+        messProofSha256: null,
+        rentProofSha256: null,
+        messProofDHash: null,
+        rentProofDHash: null,
+        duplicateAlert: { isDuplicate: false, severity: 'none', reasons: [] },
         onlineAmount: 0,
         cashAmount: 0,
         amount: 8500

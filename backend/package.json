@@ -8,6 +8,7 @@
     "start": "node server.js",
     "dev": "nodemon server.js",
     "init:rooms": "node init_rooms.js",
+    "seed:payments": "node seedDemoPayments.js",
     "load-test": "node loadTest.js",
     "build": "tsc"
   },

@@ -1,11 +1,12 @@
 // backend/utils/aiOcrService.js
 const aiClient = require('./groqClient');
 const Payment = require('../models/Payment');
+const { normalizeUtr, detectDuplicateProof } = require('./bankReconciler');
 
 /**
- * Perform OCR on a payment receipt using Groq Vision capabilities
- * @param {string} paymentId - ID of the payment record
- * @param {string} screenshotUrl - Base64 data URI or image URL
+ * Perform OCR on a payment receipt using Groq Vision capabilities.
+ * Extracts UTR, amount, bank/UPI app, and exact payment date + time, and
+ * cross-checks extracted UTRs against existing payments for duplicate fraud.
  */
 const processReceiptOCR = async (paymentId, screenshotUrl) => {
   if (!aiClient || !screenshotUrl) return;
@@ -13,7 +14,6 @@ const processReceiptOCR = async (paymentId, screenshotUrl) => {
   try {
     let inlineData = null;
 
-    // Handle Base64 Data URI
     if (screenshotUrl.startsWith('data:image')) {
       const matches = screenshotUrl.match(/^data:([A-Za-z-+\/]+);base64,(.+)$/);
       if (matches && matches.length === 3) {
@@ -22,9 +22,7 @@ const processReceiptOCR = async (paymentId, screenshotUrl) => {
           data: matches[2]
         };
       }
-    } 
-    // Note: If it's a public URL, we'd normally fetch it and convert to base64 here.
-    // For simplicity, we assume it's either base64 or we skip if not supported without fetch.
+    }
 
     if (!inlineData) {
       console.log(`⚠️ OCR skipped for payment ${paymentId}: Unsupported image format.`);
@@ -32,21 +30,21 @@ const processReceiptOCR = async (paymentId, screenshotUrl) => {
     }
 
     const prompt = `
-      Analyze this payment receipt screenshot. Extract the following information and return it STRICTLY as JSON without markdown:
-      - utr (string, the transaction ID or UTR number)
-      - extractedAmount (number, the payment amount)
-      - bankName (string, the bank or payment app name like GPay, PhonePe, SBI, etc.)
-      - date (string, ISO date format if possible)
-      - confidenceScore (number, 0-100 indicating how clear and certain you are)
+      Analyze this UPI / bank payment receipt screenshot. Extract the following fields and return STRICTLY valid JSON with no markdown:
+      - utr (string, exact 12-digit UPI UTR or bank Transaction/Reference ID)
+      - extractedAmount (number, numeric rupee amount paid)
+      - bankName (string, payment app or bank name like GPay, PhonePe, Paytm, SBI, HDFC, etc.)
+      - date (string, exact payment date and time in ISO 8601 format e.g. 2026-12-05T14:32:00 if visible)
+      - confidenceScore (number, 0-100 confidence)
     `;
 
     const response = await aiClient.models.generateContent({
-      model: 'llama-3.1-8b-instant',
+      model: 'llama-3.2-11b-vision-preview',
       contents: [
-        { role: 'user', parts: [ { text: prompt }, { inlineData } ] }
+        { role: 'user', parts: [{ text: prompt }, { inlineData }] }
       ],
       config: {
-        responseMimeType: "application/json",
+        responseMimeType: 'application/json'
       }
     });
 
@@ -64,21 +62,52 @@ const processReceiptOCR = async (paymentId, screenshotUrl) => {
     const confidence = Number(ocrData.confidenceScore) || 0;
     const amount = Number(ocrData.extractedAmount) || 0;
     const verifiedByAI = confidence > 80 && amount > 0;
+    const cleanOcrUtr = ocrData.utr ? String(ocrData.utr).trim().slice(0, 80) : null;
+    const normOcrUtr = cleanOcrUtr ? normalizeUtr(cleanOcrUtr) : '';
 
-    await Payment.findByIdAndUpdate(paymentId, {
+    const payment = await Payment.findById(paymentId);
+    if (!payment) return;
+
+    const updateDoc = {
       ocrDetails: {
-        utr: ocrData.utr || null,
+        utr: cleanOcrUtr,
         extractedAmount: amount,
         bankName: ocrData.bankName || null,
         date: parsedDate,
         confidenceScore: confidence,
         verifiedByAI
       }
-    });
+    };
 
+    if (!payment.paymentDateTime && parsedDate) {
+      updateDoc.paymentDateTime = parsedDate;
+    }
+
+    if (normOcrUtr.length >= 6) {
+      const mergedUtrs = new Set([...(payment.normalizedUtrs || []), normOcrUtr]);
+      updateDoc.normalizedUtrs = Array.from(mergedUtrs);
+
+      // Re-run duplicate detection if AI Vision uncovered a UTR inside the screenshot
+      if (!payment.duplicateAlert?.isDuplicate) {
+        const dupCheck = await detectDuplicateProof({
+          PaymentModel: Payment,
+          studentId: payment.student,
+          excludePaymentId: payment._id,
+          candidateUtrs: [normOcrUtr]
+        });
+        if (dupCheck.isDuplicate) {
+          updateDoc.duplicateAlert = {
+            ...dupCheck,
+            reasons: dupCheck.reasons.map((r) => `[AI OCR] ${r}`)
+          };
+        }
+      }
+    }
+
+    await Payment.findByIdAndUpdate(paymentId, updateDoc);
     console.log(`✅ AI successfully performed OCR on payment ${paymentId}`);
   } catch (error) {
-    console.error('❌ AI OCR processing failed:', error);
+    console.error('❌ AI OCR processing failed:', error.message || error);
   }
 };
 

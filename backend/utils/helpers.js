@@ -132,6 +132,10 @@ exports.formatPaymentsForClient = (payments) => {
     delete obj.messScreenshotUrl;
     delete obj.rentScreenshotUrl;
     delete obj.screenshotUrl;
+    delete obj.messProofSha256;
+    delete obj.rentProofSha256;
+    delete obj.messProofDHash;
+    delete obj.rentProofDHash;
     return {
       ...obj,
       hasMessScreenshot,
