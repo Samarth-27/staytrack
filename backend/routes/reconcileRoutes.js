@@ -17,6 +17,7 @@ const {
   trainPaymentModelFromDb,
   summarizeModelForClient
 } = require('../utils/paymentMlModel');
+const { migrateLegacyUtrs } = require('../utils/utrMigrator');
 
 const router = express.Router();
 
@@ -222,6 +223,40 @@ router.post('/confirm', verifyToken, checkRole(['warden', 'owner']), async (req,
     });
   } catch (error) {
     return sendSafeError(res, error, 'Error confirming reconciled payments.');
+  }
+});
+
+/**
+ * OWNER-ONLY NON-DESTRUCTIVE LEGACY UTR -> 12-DIGIT UTR CONVERTER
+ * Defaults to dryRun=true unless explicitly invoked with { dryRun: false }.
+ */
+router.post('/migrate-legacy-utrs', verifyToken, checkRole(['owner']), async (req, res) => {
+  try {
+    const dryRun = req.body?.dryRun !== false;
+    const summary = await migrateLegacyUtrs(Payment, { dryRun });
+
+    if (!dryRun && summary.modifiedCount > 0) {
+      await logAuditAction({
+        req,
+        action: 'LEGACY_UTRS_MIGRATED',
+        targetType: 'Payment',
+        targetId: req.user.userId,
+        details: {
+          modifiedCount: summary.modifiedCount,
+          candidatesFound: summary.candidatesFound
+        }
+      });
+      await invalidateCacheKeys('owner:dashboard', 'reports:payments', 'reports:revenue');
+    }
+
+    res.json({
+      message: dryRun
+        ? `Dry run complete: ${summary.candidatesFound} payment record(s) have non-12-digit UTRs.`
+        : `Migrated ${summary.modifiedCount} payment record(s) to 12-digit UTR numbers.`,
+      ...summary
+    });
+  } catch (error) {
+    return sendSafeError(res, error, 'Error migrating legacy UTR numbers.');
   }
 });
 

@@ -9,6 +9,7 @@
     "dev": "nodemon server.js",
     "init:rooms": "node init_rooms.js",
     "seed:payments": "node seedDemoPayments.js",
+    "migrate:utrs": "node migrateUtrsTo12Digit.js",
     "load-test": "node loadTest.js",
     "build": "tsc"
   },
