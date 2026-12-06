@@ -47,6 +47,16 @@ function parseReceiptDateString(rawDate, fallbackTxnId = '') {
   return decodeUpiTxnTimestamp(fallbackTxnId);
 }
 
+function extractCanonicalUtr(rawVal) {
+  if (!rawVal) return null;
+  const str = String(rawVal).trim();
+  const twelve = str.match(/\b(\d{12})\b/);
+  if (twelve) return twelve[1];
+  const digits = str.match(/\b(\d{10,22})\b/);
+  if (digits) return digits[1];
+  return str.slice(0, 80);
+}
+
 /**
  * Perform OCR on a payment receipt using Groq Vision capabilities.
  * Supports dual signatures:
@@ -77,17 +87,15 @@ const processReceiptOCR = async (paymentId, channelOrUrl, maybeUrl) => {
     }
 
     const prompt = `
-      Analyze this UPI / PhonePe / GPay / Paytm / Bank payment receipt screenshot carefully.
-      Return STRICTLY valid JSON (no markdown, no explanation) with these keys:
-      - utr: string, the 12-digit NPCI UTR / Ref No shown (for example beside "UTR:" or "UPI Ref No", e.g. "129847314443")
-      - appTransactionId: string or null, the app-specific Transaction ID (for example "PhonePe Transaction ID" like "T2612051007435004893394" or Google Pay ID)
-      - extractedAmount: number, numeric rupee amount transferred (without commas/symbols, e.g. 3500 or 5500)
-      - bankName: string, payment app and bank shown (e.g. "PhonePe / Axis Bank UPI", "GPay", "SBI")
-      - paidTo: string or null, merchant or receiver display name shown under "Paid to"
-      - bankingName: string or null, verified banking name shown (e.g. "Ravi Dewan")
-      - upiId: string or null, recipient VPA / UPI ID if shown (e.g. "9829066611m@pnb")
-      - debitedFrom: string or null, masked debit account if shown (e.g. "XXXXXX1863")
-      - date: string, exact date and time in IST ISO 8601 format (e.g. "2026-12-05T10:07:00+05:30") or raw receipt timestamp string
+      Analyze this UPI payment receipt screenshot (PhonePe, GPay, Paytm, or Bank UPI).
+      Your PRIMARY task is to extract the exact 12-digit NPCI UTR Number.
+      CRITICAL RULE: Do NOT confuse "PhonePe Transaction ID" (which starts with "T26..." or "T25...") with the "UTR" number. Always extract the 12-digit number printed beside "UTR:" / "UPI Ref No:" / "UTR No:" (for example "129847314443" or "862872974601").
+
+      Return STRICTLY valid JSON (no markdown) with these keys:
+      - utr: string, the exact 12-digit UTR Number (e.g. "129847314443")
+      - extractedAmount: number, numeric rupee amount paid (e.g. 3500 or 5500)
+      - bankName: string, payment app/bank shown (e.g. "PhonePe", "GPay", "Paytm", "SBI")
+      - date: string, exact receipt date & time in IST ISO 8601 format (e.g. "2026-12-05T10:07:00+05:30") or receipt timestamp text
       - confidenceScore: number, 0-100 confidence
     `;
 
@@ -104,13 +112,12 @@ const processReceiptOCR = async (paymentId, channelOrUrl, maybeUrl) => {
     const cleanedText = response.text ? response.text.replace(/```json/g, '').replace(/```/g, '').trim() : '{}';
     const ocrData = JSON.parse(cleanedText);
 
-    const cleanOcrUtr = ocrData.utr ? String(ocrData.utr).trim().slice(0, 80) : null;
-    const cleanAppTxnId = ocrData.appTransactionId ? String(ocrData.appTransactionId).trim().slice(0, 80) : null;
-    const parsedDate = parseReceiptDateString(ocrData.date, cleanAppTxnId || cleanOcrUtr);
+    const cleanOcrUtr = extractCanonicalUtr(ocrData.utr);
+    const parsedDate = parseReceiptDateString(ocrData.date);
 
     const confidence = Number(ocrData.confidenceScore) || 0;
     const amount = Number(ocrData.extractedAmount) || 0;
-    const verifiedByAI = confidence > 80 && amount > 0;
+    const verifiedByAI = confidence > 80 && amount > 0 && Boolean(cleanOcrUtr);
 
     const payment = await Payment.findById(paymentId);
     if (!payment) return;
@@ -121,10 +128,7 @@ const processReceiptOCR = async (paymentId, channelOrUrl, maybeUrl) => {
 
     const channelSnapshot = {
       utr: cleanOcrUtr,
-      appTransactionId: cleanAppTxnId,
       extractedAmount: amount,
-      paidTo: ocrData.paidTo ? String(ocrData.paidTo).trim().slice(0, 140) : null,
-      bankingName: ocrData.bankingName ? String(ocrData.bankingName).trim().slice(0, 120) : null,
       date: parsedDate,
       confidenceScore: confidence
     };
@@ -137,13 +141,8 @@ const processReceiptOCR = async (paymentId, channelOrUrl, maybeUrl) => {
       ocrDetails: {
         ...existingOcr,
         utr: cleanOcrUtr || existingOcr.utr || null,
-        appTransactionId: cleanAppTxnId || existingOcr.appTransactionId || null,
         extractedAmount: combinedOcrAmount > 0 ? combinedOcrAmount : amount,
         bankName: ocrData.bankName || existingOcr.bankName || null,
-        paidTo: channelSnapshot.paidTo || existingOcr.paidTo || null,
-        bankingName: channelSnapshot.bankingName || existingOcr.bankingName || null,
-        upiId: ocrData.upiId ? String(ocrData.upiId).trim().slice(0, 100) : (existingOcr.upiId || null),
-        debitedFrom: ocrData.debitedFrom ? String(ocrData.debitedFrom).trim().slice(0, 40) : (existingOcr.debitedFrom || null),
         date: parsedDate || existingOcr.date || null,
         confidenceScore: Math.max(confidence, Number(existingOcr.confidenceScore) || 0),
         verifiedByAI: Boolean(verifiedByAI || existingOcr.verifiedByAI),
@@ -156,19 +155,18 @@ const processReceiptOCR = async (paymentId, channelOrUrl, maybeUrl) => {
       updateDoc.paymentDateTime = parsedDate;
     }
 
-    const candidateRawIds = [cleanOcrUtr, cleanAppTxnId].filter(Boolean);
-    const normTokens = candidateRawIds.map(normalizeUtr).filter((u) => u.length >= 6);
-    if (normTokens.length > 0) {
-      const mergedUtrs = new Set([...(payment.normalizedUtrs || []), ...normTokens]);
+    const normOcrUtr = cleanOcrUtr ? normalizeUtr(cleanOcrUtr) : '';
+    if (normOcrUtr.length >= 6) {
+      const mergedUtrs = new Set([...(payment.normalizedUtrs || []), normOcrUtr]);
       updateDoc.normalizedUtrs = Array.from(mergedUtrs);
 
-      // Re-run duplicate detection if AI Vision uncovered a UTR or PhonePe Txn ID inside the screenshot
+      // Re-run duplicate detection if AI Vision uncovered a UTR inside the screenshot
       if (!payment.duplicateAlert?.isDuplicate) {
         const dupCheck = await detectDuplicateProof({
           PaymentModel: Payment,
           studentId: payment.student,
           excludePaymentId: payment._id,
-          candidateUtrs: candidateRawIds
+          candidateUtrs: [cleanOcrUtr]
         });
         if (dupCheck.isDuplicate) {
           updateDoc.duplicateAlert = {
@@ -188,3 +186,4 @@ const processReceiptOCR = async (paymentId, channelOrUrl, maybeUrl) => {
 
 module.exports = processReceiptOCR;
 module.exports.parseReceiptDateString = parseReceiptDateString;
+module.exports.extractCanonicalUtr = extractCanonicalUtr;

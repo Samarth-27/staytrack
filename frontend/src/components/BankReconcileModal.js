@@ -212,10 +212,10 @@ function BankReconcileModal({ isOpen, onClose, token, selectedMonth, onReconcile
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', marginBottom: '18px' }}>
           <div>
             <h2 style={{ margin: 0, fontSize: '20px', fontWeight: 700 }}>
-              Bank Statement Reconciliation &amp; Duplicate Guard
+              Bank Statement UTR Reconciliation &amp; ML Verifier
             </h2>
             <p style={{ margin: '4px 0 0 0', fontSize: '13px', color: 'var(--text-muted, #a1a1aa)' }}>
-              Scope: <strong>{selectedMonth && selectedMonth !== 'all' ? formatMonthLabel(selectedMonth) : 'All Pending Months'}</strong> &middot; Supports <strong>PDF, Excel (.xlsx/.xls), CSV, TXT</strong>, or rows copied from Excel/netbanking.
+              Scope: <strong>{selectedMonth && selectedMonth !== 'all' ? formatMonthLabel(selectedMonth) : 'All Pending Months'}</strong> &middot; Matches student <strong>12-digit UTR No.</strong> against uploaded <strong>PDF, Excel (.xlsx/.xls), CSV, or TXT</strong> bank statements.
             </p>
           </div>
           <button
@@ -378,10 +378,10 @@ function BankReconcileModal({ isOpen, onClose, token, selectedMonth, onReconcile
                       <tr>
                         <th>Select</th>
                         <th>Student</th>
-                        <th>Submitted UTR &amp; Time</th>
-                        <th>Bank Narration &amp; UTR</th>
+                        <th>Submitted UTR No.</th>
+                        <th>Bank Statement UTR No.</th>
                         <th>Claimed / Bank</th>
-                        <th>ML Score &amp; Match</th>
+                        <th>ML UTR Verification</th>
                       </tr>
                     </thead>
                     <tbody>

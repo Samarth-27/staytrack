@@ -27,18 +27,24 @@ function normalizeUtr(raw) {
 function isPlausibleTransactionId(raw) {
   const norm = normalizeUtr(raw);
   if (norm.length < 6 || norm.length > 35) {
-    return { valid: false, reason: 'Transaction / UTR ID must be 6 to 35 letters/digits.' };
+    return { valid: false, reason: 'UTR No. must be 6 to 35 letters/digits (standard UPI UTR is 12 digits).' };
+  }
+  if (/^T\d{18,}$/.test(norm)) {
+    return {
+      valid: false,
+      reason: 'That looks like a PhonePe Transaction ID (T...). Please enter the 12-digit UTR No. printed below "Debited from" (e.g. 129847314443).'
+    };
   }
   if (/^(.)\1+$/.test(norm)) {
-    return { valid: false, reason: 'Transaction / UTR ID cannot consist of repeated identical characters.' };
+    return { valid: false, reason: 'UTR No. cannot consist of repeated identical characters.' };
   }
   const digits = norm.replace(/[^0-9]/g, '');
   if (digits.length < 4) {
-    return { valid: false, reason: 'Transaction / UTR ID must include at least 4 numeric digits from your receipt.' };
+    return { valid: false, reason: 'UTR No. must include at least 4 numeric digits from your receipt.' };
   }
   if (digits.length >= 8) {
     if ('01234567890123456789'.includes(digits) || '98765432109876543210'.includes(digits)) {
-      return { valid: false, reason: 'Please enter the genuine Transaction / UTR ID shown in your UPI or bank app.' };
+      return { valid: false, reason: 'Please enter the genuine 12-digit UTR No. shown on your UPI or bank receipt.' };
     }
   }
   return { valid: true, normalized: norm };
@@ -543,11 +549,8 @@ function getPaymentUtrs(payment) {
     payment.rentTransactionId,
     payment.transactionId,
     payment.ocrDetails?.utr,
-    payment.ocrDetails?.appTransactionId,
     payment.ocrDetails?.messOcr?.utr,
-    payment.ocrDetails?.messOcr?.appTransactionId,
     payment.ocrDetails?.rentOcr?.utr,
-    payment.ocrDetails?.rentOcr?.appTransactionId,
     ...(payment.normalizedUtrs || [])
   ].filter(Boolean);
 
@@ -562,37 +565,27 @@ function getPaymentUtrs(payment) {
   return Array.from(tokens);
 }
 
-function computeNameOverlapScore(studentName, narration) {
-  const tokens = String(studentName || '')
-    .toLowerCase()
-    .split(/\s+/)
-    .filter((w) => w.length >= 3);
-  if (tokens.length === 0 || !narration) return 0;
-  const lowerNarr = narration.toLowerCase();
-  const hits = tokens.filter((t) => lowerNarr.includes(t)).length;
-  return Number((hits / tokens.length).toFixed(3));
-}
-
 function buildMlFeatures({
   utrExactMatch = 0,
   studentUtrs = [],
   expectedOnline = 8500,
   bankAmount = 0,
   timeDeltaHours = null,
-  studentName = '',
-  bankNarration = '',
   payment = {},
   splitMatchedCount = 0,
   hasDuplicate = false
 }) {
-  const utrPlausibility = scoreUtrPlausibility([
+  const rawUtrs = [
     payment.messTransactionId,
     payment.rentTransactionId,
     payment.transactionId,
     payment.ocrDetails?.utr,
-    payment.ocrDetails?.appTransactionId,
+    payment.ocrDetails?.messOcr?.utr,
+    payment.ocrDetails?.rentOcr?.utr,
     ...studentUtrs
-  ]);
+  ].filter(Boolean);
+
+  const utrPlausibility = scoreUtrPlausibility(rawUtrs);
 
   const amountMatchScore = expectedOnline > 0 && bankAmount > 0
     ? Math.exp(-Math.abs(bankAmount - expectedOnline) / Math.max(expectedOnline, 1))
@@ -602,30 +595,46 @@ function buildMlFeatures({
     ? Math.exp(-Math.min(Math.abs(timeDeltaHours), 168) / 24)
     : 0.5;
 
-  const nameOverlapScore = computeNameOverlapScore(studentName, bankNarration);
+  // OCR UTR Corroboration: highest when OCR UTR matches student-submitted UTR
+  const submittedNorms = new Set(
+    [payment.messTransactionId, payment.rentTransactionId, payment.transactionId]
+      .map((u) => normalizeUtr(String(u || '')))
+      .filter((u) => u.length >= 6)
+  );
+  const ocrUtrs = [
+    payment.ocrDetails?.utr,
+    payment.ocrDetails?.messOcr?.utr,
+    payment.ocrDetails?.rentOcr?.utr
+  ]
+    .map((u) => normalizeUtr(String(u || '')))
+    .filter((u) => u.length >= 6);
 
-  let ocrAgreementScore = 0.45;
-  if (payment.ocrDetails?.utr || payment.ocrDetails?.appTransactionId || payment.ocrDetails?.confidenceScore) {
-    const baseConf = Math.min(1, Math.max(0.4, (Number(payment.ocrDetails?.confidenceScore) || 80) / 100));
-    const ocrAmt = Number(payment.ocrDetails?.extractedAmount) || 0;
-    const ocrAmtMatch = ocrAmt > 0 && expectedOnline > 0 && Math.abs(ocrAmt - expectedOnline) <= 50 ? 0.1 : 0;
-    ocrAgreementScore = Math.min(1, Number((baseConf * 0.9 + ocrAmtMatch).toFixed(3)));
+  let ocrUtrCorroboration = 0.5;
+  if (ocrUtrs.length > 0) {
+    const ocrMatchesSubmitted = ocrUtrs.some((o) => submittedNorms.has(o));
+    const baseConf = Math.min(1, Math.max(0.5, (Number(payment.ocrDetails?.confidenceScore) || 85) / 100));
+    ocrUtrCorroboration = ocrMatchesSubmitted
+      ? Math.min(1, Number((0.85 + 0.15 * baseConf).toFixed(3)))
+      : Number((baseConf * 0.75).toFixed(3));
   }
 
   const submittedChannels = [payment.messTransactionId, payment.rentTransactionId].filter(Boolean).length || (studentUtrs.length > 0 ? 1 : 0);
-  const splitCoverageScore = submittedChannels > 0
+  const splitUtrCoverage = submittedChannels > 0
     ? Math.min(1, Number((splitMatchedCount / submittedChannels).toFixed(3)))
     : (splitMatchedCount > 0 ? 1 : 0);
+
+  const has12DigitUtr = rawUtrs.some((u) => /^\d{12}$/.test(normalizeUtr(String(u || ''))));
+  const utrLengthValidity = has12DigitUtr ? 1.0 : (rawUtrs.length > 0 ? 0.6 : 0.0);
 
   return [
     utrExactMatch,
     utrPlausibility,
     Number(amountMatchScore.toFixed(4)),
     Number(timeProximityScore.toFixed(4)),
-    nameOverlapScore,
-    ocrAgreementScore,
-    splitCoverageScore,
-    hasDuplicate ? 1 : 0
+    ocrUtrCorroboration,
+    splitUtrCoverage,
+    hasDuplicate ? 1 : 0,
+    utrLengthValidity
   ];
 }
 
